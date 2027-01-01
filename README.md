@@ -45,4 +45,4 @@ ic check cpp --csv --show
 
 Rust の src/main.rs が言語ごとのレジストリと実行関数を呼び出します。C++ の登録先は cpp/suite.cpp、SIMD の検出・演算は cpp/simd.hpp と cpp/simd.inc にあります。C++ の例外は C ABI を越える前に捕捉します。
 
-`cargo test --locked` で CLI を検証できます。GitHub Actions は macOS arm64、Ubuntu arm64、Ubuntu x86_64 の各ネイティブ環境で全件を実行し、環境別の CSV を artifact に保存します。
+`cargo test --locked` で CLI を検証できます。GitHub Actions は macOS arm64、Ubuntu arm64、Ubuntu x86_64 の各ネイティブ環境で全件を実行し、環境別の CSV を ジョブのサマリーに掲載します。

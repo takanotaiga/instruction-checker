@@ -24,7 +24,12 @@ jobs:
           - runner: ubuntu-24.04
             arch: x86_64
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Fetch the exact public commit
+        run: |
+          git init -q
+          git fetch --depth=1 --no-tags "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - name: Verify native environment
         run: |
           uname -a
@@ -37,12 +42,14 @@ jobs:
       - name: Execute all checks
         id: suite
         run: ./target/release/ic check cpp --csv --show
-      - name: Save results even if a check failed
+      - name: Include CSV in job summary
         if: always() && steps.suite.outcome != 'skipped'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ic-cpp-${{ matrix.runner }}-${{ matrix.arch }}
-          path: ic-cpp.csv
-          if-no-files-found: error
+        run: |
+          test -s ic-cpp.csv
+          {
+            echo '~~~csv'
+            cat ic-cpp.csv
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Test CLI
         run: cargo +stable test --release --locked
