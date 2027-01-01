@@ -33,7 +33,8 @@ UCONV(sd,double)
  WFP(vrcp14,s,p,T,avx512f,"",1/x) \
  WFP(vrsqrt14,s,p,T,avx512f,"",edge?0.25:0.5) \
  WFP(vrndscale,s,p,T,avx512f,"$0,",x) \
- WFP(vreduce,s,p,T,avx512dq,"$1,",0) \
+ FP(vreduce##s,xmm,avx512dq,v.a.set<T>(0,edge?-3.75:4.25);X("vreduce" #s " $1,%%xmm0,%%xmm0,%%xmm0");return v.r.get<T>(0)==T(0.25);) \
+ SIMD(vreduce##p,zmm,avx512dq,for(unsigned j=0;j<64/sizeof(T);++j)v.a.set<T>(j,edge?-3.75:4.25);ZV("vreduce" #p " $1,%%zmm0,%%zmm0");LANES(64,T,0.25)) \
  WFB(vrange,s,p,T,avx512dq,"$0,",2) \
  WFB(vscalef,s,p,T,avx512f,"",x*4) \
  FP(vfixupimm##s,xmm,avx512f,WINPUT(T) X("vfixupimm" #s " $0,%%xmm2,%%xmm1,%%xmm0");return v.r.get<T>(0)==x;) \

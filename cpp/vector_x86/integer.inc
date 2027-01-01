@@ -1,5 +1,6 @@
 #define INT2(op,feature,T,...) \
  SIMD(op,xmm,feature,XS(op);LANES(16,T,__VA_ARGS__)) \
+ SIMD(v##op,xmm,avx,XV(v##op);LANES(16,T,__VA_ARGS__)) \
  SIMD(v##op,ymm,avx2,YV(v##op);LANES(32,T,__VA_ARGS__))
 #define INT3(op,feature,wide,T,...) \
  INT2(op,feature,T,__VA_ARGS__) \
@@ -56,6 +57,7 @@ INT2(psignw,ssse3,i16,b>0?a:b<0?-a:0)
 INT2(psignd,ssse3,i32,b>0?a:b<0?-i64(a):0)
 #define ABS_OP(op,T) \
  SIMD(op,xmm,ssse3,XU(op);LANES(16,T,a<0?-i64(a):a)) \
+ SIMD(v##op,xmm,avx,XU(v##op);LANES(16,T,a<0?-i64(a):a)) \
  SIMD(v##op,ymm,avx2,YU(v##op);LANES(32,T,a<0?-i64(a):a))
 ABS_OP(pabsb,i8)
 ABS_OP(pabsw,i16)

@@ -75,3 +75,37 @@ SIMD(vpabsq,zmm,avx512f,ZU(vpabsq);LANES(64,u64,a>>63?0-a:a))
  SIMD(vpconflict##suf,zmm,avx512cd,ZU(vpconflict##suf);for(unsigned i=0;i<n;++i){T z=0;for(unsigned j=0;j<i;++j)if(v.a.get<T>(i)==v.a.get<T>(j))z|=T(1)<<j;v.w.set<T>(i,z);}return v.r.matches(v.w,64);)
 MORE512(d,u32,16)
 MORE512(q,u64,8)
+#define MASK_RESULT(instr,copy,T,expr) \
+ u64 bits=0,wanted=0; \
+ asm volatile(LOAD("zmm","vmovdqu64") instr " %%zmm1,%%zmm0,%%k1\n\t" copy " %%k1,%[bits]" \
+ : [bits]"+m"(bits):[a]"m"(v.a),[b]"m"(v.b),[c]"m"(v.c):"xmm0","xmm1","xmm2","memory"); \
+ for(unsigned i=0;i<64/sizeof(T);++i){T a=v.a.get<T>(i),b=v.b.get<T>(i);if(expr)wanted|=u64(1)<<i;}return bits==wanted;
+#define MASK_GROUP(s,T,U,cap,copy) \
+ SIMD(vpcmp##s,zmm,cap,MASK_RESULT("vpcmp" #s " $1,",copy,T,a<b)) \
+ SIMD(vpcmpu##s,zmm,cap,MASK_RESULT("vpcmpu" #s " $1,",copy,U,a<b)) \
+ SIMD(vptestm##s,zmm,cap,MASK_RESULT("vptestm" #s,copy,U,(a&b)!=0)) \
+ SIMD(vptestnm##s,zmm,cap,MASK_RESULT("vptestnm" #s,copy,U,(a&b)==0))
+MASK_GROUP(b,i8,u8,avx512bw,"kmovq")
+MASK_GROUP(w,i16,u16,avx512bw,"kmovd")
+MASK_GROUP(d,i32,u32,avx512f,"kmovw")
+MASK_GROUP(q,i64,u64,avx512f,"kmovw")
+#define K5 "movl $5,%%eax\n\tkmovw %%eax,%%k1\n\t"
+#define KEXEC(ins) asm volatile(LOAD("zmm","vmovdqu64") K5 ins "\n\tvmovdqu64 %%zmm0,%[out]" \
+ :[out]"=m"(v.r):[a]"m"(v.a),[b]"m"(v.b),[c]"m"(v.c):"eax","xmm0","xmm1","xmm2","memory")
+#define KBLEND(op,T,cap) SIMD(op,zmm,cap,KEXEC(#op " %%zmm1,%%zmm0,%%zmm0%{%%k1%}");LANES(64,T,i==0||i==2?b:a))
+KBLEND(vpblendmb,u8,avx512bw)
+KBLEND(vpblendmw,u16,avx512bw)
+KBLEND(vpblendmd,u32,avx512f)
+KBLEND(vpblendmq,u64,avx512f)
+KBLEND(vblendmps,u32,avx512f)
+KBLEND(vblendmpd,u64,avx512f)
+#define EXPAND_COMPRESS(ex,co,T) \
+ SIMD(ex,zmm,avx512f,KEXEC(#ex " %%zmm1,%%zmm0%{%%k1%}%{z%}");LANES(64,T,i==0?b:i==2?v.b.get<T>(1):0)) \
+ SIMD(co,zmm,avx512f,KEXEC(#co " %%zmm1,%%zmm0%{%%k1%}%{z%}");LANES(64,T,i==0?b:i==1?v.b.get<T>(2):0))
+EXPAND_COMPRESS(vexpandps,vcompressps,u32)
+EXPAND_COMPRESS(vexpandpd,vcompresspd,u64)
+EXPAND_COMPRESS(vpexpandd,vpcompressd,u32)
+EXPAND_COMPRESS(vpexpandq,vpcompressq,u64)
+SIMD(vpbroadcastmb2q,zmm,avx512cd,KEXEC("vpbroadcastmb2q %%k1,%%zmm0");LANES(64,u64,5))
+SIMD(vpbroadcastmw2d,zmm,avx512cd,KEXEC("vpbroadcastmw2d %%k1,%%zmm0");LANES(64,u32,5))
+SIMD(vdbpsadbw,zmm,avx512bw,std::memset(v.a.data,edge?255:3,64);std::memset(v.b.data,1,64);ZV("vdbpsadbw $0,%%zmm1,%%zmm0,%%zmm0");LANES(64,u16,edge?1016:8))

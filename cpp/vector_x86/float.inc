@@ -135,3 +135,25 @@ CONVERT(cvttpd2dq,double,i32)
 CONVERT(cvttps2dq,float,i32)
 SIMD(vcvtph2ps,xmm,f16c,v.a.set<u16>(0,edge?0xc000:0x3c00);XU(vcvtph2ps);return v.r.get<float>(0)==(edge?-2:1);)
 SIMD(vcvtps2ph,xmm,f16c,v.a.set<float>(0,edge?-2:1);X("vcvtps2ph $0,%%xmm0,%%xmm0");return v.r.get<u16>(0)==(edge?0xc000:0x3c00);)
+
+// Capture status immediately after the operation. Env restores the worker's
+// MXCSR even if a case fails. The operands are exact and traps remain masked.
+#define EXCEPTION(op,condition,T,left,right,wanted,status) \
+ {{"fp.x86_64." #op ".xmm." #condition "_positive","fp.x86_64." #op ".xmm." #condition "_negative"},Cap::sse2,+[](unsigned edge)->bool{ \
+ T a=edge?-T(left):T(left),b=T(right),value;u32 flags; \
+ asm volatile(#op " %2,%0\n\tstmxcsr %1":"+x"(a),"=m"(flags):"x"(b):"memory"); \
+ value=a;T reference=edge?-T(wanted):T(wanted); \
+ if((flags&63)!=(status)){std::fprintf(stderr,"MXCSR flags=0x%x expected=0x%x",flags&63,unsigned(status));return false;} \
+ return std::memcmp(&value,&reference,sizeof(T))==0;}},
+#define EDGE_GROUP(s,T) \
+ EXCEPTION(div##s,divide_by_zero,T,1,0,std::numeric_limits<T>::infinity(),4) \
+ EXCEPTION(mul##s,signed_zero,T,0,2,0,0) \
+ EXCEPTION(mul##s,overflow,T,std::numeric_limits<T>::max(),2,std::numeric_limits<T>::infinity(),40) \
+ EXCEPTION(mul##s,denormal,T,std::numeric_limits<T>::denorm_min(),2,2*std::numeric_limits<T>::denorm_min(),2) \
+ {{"fp.x86_64.div" #s ".xmm.zero_over_zero","fp.x86_64.div" #s ".xmm.infinity_over_infinity"},Cap::sse2,+[](unsigned edge)->bool{ \
+ T a=edge?std::numeric_limits<T>::infinity():T(0);u32 flags; \
+ asm volatile("div" #s " %0,%0\n\tstmxcsr %1":"+x"(a),"=m"(flags)::"memory");return std::isnan(a)&&(flags&63)==1;}},
+EDGE_GROUP(ss,float)
+EDGE_GROUP(sd,double)
+#undef EDGE_GROUP
+#undef EXCEPTION

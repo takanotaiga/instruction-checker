@@ -45,7 +45,7 @@ impl Gen {
                 if layout == "Ffr" {
                     writeln!(
                         a,
-                        "rdffr p1\nldr p0,[x0]\n{target}\nrdffr p0\nstr p0,[x1]\nwrffr p1.b"
+                        "rdffr p1.b\nldr p0,[x0]\n{target}\nrdffr p0.b\nstr p0,[x1]\nwrffr p1.b"
                     )
                     .unwrap();
                 } else {

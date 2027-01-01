@@ -13,81 +13,142 @@ namespace vector_extra {
 using std::size_t;
 #ifdef __x86_64__
 namespace {
-enum class Cap { mmx,sse,sse2,sse3,sse41,sse42,avx,avx41,avx42,avx512f,avx512dq,avx512bw };
-static bool available(Cap cap){
-  unsigned a,b,c,d;
-  if(!__get_cpuid_count(1,0,&a,&b,&c,&d)) return false;
-  switch(cap){
-    case Cap::mmx:return (d&(1u<<23))&&(d&(1u<<25));
-    case Cap::sse:return d&(1u<<25);
-    case Cap::sse2:return d&(1u<<26);
-    case Cap::sse3:return c&1;
-    case Cap::sse41:return c&(1u<<19);
-    case Cap::sse42:return c&(1u<<20);
-    default:break;
+enum class Cap {
+  mmx,
+  sse,
+  sse2,
+  sse3,
+  sse41,
+  sse42,
+  avx,
+  avx41,
+  avx42,
+  avx512f,
+  avx512dq,
+  avx512bw
+};
+static bool available(Cap cap) {
+  unsigned a, b, c, d;
+  if (!__get_cpuid_count(1, 0, &a, &b, &c, &d))
+    return false;
+  switch (cap) {
+  case Cap::mmx:
+    return (d & (1u << 23)) && (d & (1u << 25));
+  case Cap::sse:
+    return d & (1u << 25);
+  case Cap::sse2:
+    return d & (1u << 26);
+  case Cap::sse3:
+    return c & 1;
+  case Cap::sse41:
+    return c & (1u << 19);
+  case Cap::sse42:
+    return c & (1u << 20);
+  default:
+    break;
   }
-  if(!(c&(1u<<27)) || !(c&(1u<<28)))return false;
-  unsigned lo,hi;
-  asm volatile("xgetbv":"=a"(lo),"=d"(hi):"c"(0));
-  if((lo&6)!=6)return false;
-  if(cap==Cap::avx)return true;
-  if(cap==Cap::avx41)return c&(1u<<19);
-  if(cap==Cap::avx42)return c&(1u<<20);
-  if((lo&0xe6)!=0xe6||!__get_cpuid_count(7,0,&a,&b,&c,&d)||!(b&(1u<<16)))return false;
-  if(cap==Cap::avx512dq)return b&(1u<<17);
-  return cap==Cap::avx512f||(b&(1u<<30));
+  if (!(c & (1u << 27)) || !(c & (1u << 28)))
+    return false;
+  unsigned lo, hi;
+  asm volatile("xgetbv" : "=a"(lo), "=d"(hi) : "c"(0));
+  if ((lo & 6) != 6)
+    return false;
+  if (cap == Cap::avx)
+    return true;
+  if (cap == Cap::avx41)
+    return c & (1u << 19);
+  if (cap == Cap::avx42)
+    return c & (1u << 20);
+  if ((lo & 0xe6) != 0xe6 || !__get_cpuid_count(7, 0, &a, &b, &c, &d) ||
+      !(b & (1u << 16)))
+    return false;
+  if (cap == Cap::avx512dq)
+    return b & (1u << 17);
+  return cap == Cap::avx512f || (b & (1u << 30));
 }
-using Bytes=std::array<unsigned char,64>;
+using Bytes = std::array<unsigned char, 64>;
 struct alignas(64) Sample {
-  Bytes x{},mask{},out{},expected{};
+  Bytes x{}, mask{}, out{}, expected{};
   explicit Sample(bool edge) {
-    for(unsigned i=0;i<64;++i){
-      x[i]=edge? (i%3?0xff:0) : static_cast<unsigned char>(i*57+21);
-      mask[i]=i%2?0x80:0x7f;
+    for (unsigned i = 0; i < 64; ++i) {
+      x[i] =
+          edge ? (i % 3 ? 0xff : 0) : static_cast<unsigned char>(i * 57 + 21);
+      mask[i] = i % 2 ? 0x80 : 0x7f;
     }
   }
   bool check() const {
-    for(unsigned i=0;i<64;++i){
-      if(out[i]!=expected[i]){
-        std::fprintf(stderr,"byte %u expected=0x%02x actual=0x%02x\n",i,unsigned(expected[i]),unsigned(out[i]));
+    for (unsigned i = 0; i < 64; ++i) {
+      if (out[i] != expected[i]) {
+        std::fprintf(stderr, "byte %u expected=0x%02x actual=0x%02x\n", i,
+                     unsigned(expected[i]), unsigned(out[i]));
         return false;
       }
     }
     return true;
   }
 };
-struct Test {const char* name;Cap cap;bool edge;bool (*test)(Sample&);};
-#define ROW(op,form,cap,...) \
- {"simd.x86_64." #op "." #form ".pattern",Cap::cap,false,[](Sample& v){__VA_ARGS__}},\
- {"simd.x86_64." #op "." #form ".boundary",Cap::cap,true,[](Sample& v){__VA_ARGS__}},
-#define EXEC(code) asm volatile(code : "+m"(v.out) : "m"(v.x) : "xmm0","xmm1","memory")
-#define COPY(op,cap,n,code) ROW(op,memory,cap, EXEC(code);std::memcpy(v.expected.data(),v.x.data(),n);return v.check();)
-#define TRANSFER(op,cap) COPY(op,cap,16,#op " %1,%%xmm0; " #op " %%xmm0,%0")
-#define NONTEMP(op,cap) COPY(op,cap,16,"movdqu %1,%%xmm0; " #op " %%xmm0,%0; sfence")
-#define STREAM_LOAD(op,cap) COPY(op,cap,16,#op " %1,%%xmm0; movdqu %%xmm0,%0")
-#define HIGH_HALF(op,cap) ROW(op,xmm_store,cap, \
- EXEC("movdqu %1,%%xmm0; " #op " %%xmm0,%0");std::memcpy(v.expected.data(),v.x.data()+8,8);return v.check();)
-#define MASK_STORE(op,cap) ROW(op,byte_mask,cap, \
- asm volatile("movdqu %1,%%xmm0; movdqu %2,%%xmm1; " #op " %%xmm1,%%xmm0; sfence" \
- : "+m"(v.out) : "m"(v.x),"m"(v.mask),"D"(v.out.data()) : "xmm0","xmm1","memory"); \
- for(unsigned i=1;i<16;i+=2)v.expected[i]=v.x[i];return v.check();)
-#define MOVEMASK(op,cap,n) ROW(op,sign_bits,cap,unsigned observed; \
- asm volatile("movdqu %1,%%xmm0; " #op " %%xmm0,%0":"=r"(observed):"m"(v.x):"xmm0");\
- unsigned expected=0;for(unsigned i=0;i<16/n;++i)expected|=unsigned(v.x[n*i+n-1]>>7)<<i; \
- if(observed!=expected)std::fprintf(stderr,"expected=%x observed=%x\n",expected,observed);return observed==expected;)
-#define DUP(op,cap,n,offset) ROW(op,xmm_duplicate,cap, \
- EXEC(#op " %1,%%xmm0; movdqu %%xmm0,%0"); \
- for(unsigned i=0;i<16;i+=n)std::memcpy(v.expected.data()+i,v.x.data()+(i/(2*n))*(2*n)+offset,n);return v.check();)
+struct Test {
+  const char *name;
+  Cap cap;
+  bool edge;
+  bool (*test)(Sample &);
+};
+#define ROW(op, form, cap, ...)                                                \
+  {"simd.x86_64." #op "." #form ".pattern", Cap::cap, false,                   \
+   [](Sample &v) { __VA_ARGS__ }},                                             \
+      {"simd.x86_64." #op "." #form ".boundary", Cap::cap, true,               \
+       [](Sample &v) { __VA_ARGS__ }},
+#define EXEC(code)                                                             \
+  asm volatile(code : "+m"(v.out) : "m"(v.x) : "xmm0", "xmm1", "memory")
+#define COPY(op, cap, n, code)                                                 \
+  ROW(op, memory, cap, EXEC(code);                                             \
+      std::memcpy(v.expected.data(), v.x.data(), n); return v.check();)
+#define TRANSFER(op, cap) COPY(op, cap, 16, #op " %1,%%xmm0; " #op " %%xmm0,%0")
+#define NONTEMP(op, cap)                                                       \
+  COPY(op, cap, 16, "movdqu %1,%%xmm0; " #op " %%xmm0,%0; sfence")
+#define STREAM_LOAD(op, cap)                                                   \
+  COPY(op, cap, 16, #op " %1,%%xmm0; movdqu %%xmm0,%0")
+#define HIGH_HALF(op, cap)                                                     \
+  ROW(op, xmm_store, cap, EXEC("movdqu %1,%%xmm0; " #op " %%xmm0,%0");         \
+      std::memcpy(v.expected.data(), v.x.data() + 8, 8); return v.check();)
+#define MASK_STORE(op, cap)                                                    \
+  ROW(op, byte_mask, cap,                                                      \
+      asm volatile("movdqu %1,%%xmm0; movdqu %2,%%xmm1; " #op                  \
+                   " %%xmm1,%%xmm0; sfence" : "+m"(v.out) : "m"(v.x),          \
+                   "m"(v.mask), "D"(v.out.data()) : "xmm0", "xmm1", "memory"); \
+      for (unsigned i = 1; i < 16; i += 2) v.expected[i] = v.x[i];             \
+      return v.check();)
+#define MOVEMASK(op, cap, n)                                                   \
+  ROW(op, sign_bits, cap, unsigned observed;                                   \
+      asm volatile("movdqu %1,%%xmm0; " #op                                    \
+                   " %%xmm0,%0" : "=r"(observed) : "m"(v.x) : "xmm0");         \
+      unsigned expected = 0; for (unsigned i = 0; i < 16 / n; ++i) expected |= \
+                             unsigned(v.x[n * i + n - 1] >> 7) << i;           \
+      if (observed != expected) std::fprintf(                                  \
+          stderr, "expected=%x observed=%x\n", expected, observed);            \
+      return observed == expected;)
+#define DUP(op, cap, n, offset)                                                \
+  ROW(op, xmm_duplicate, cap, EXEC(#op " %1,%%xmm0; movdqu %%xmm0,%0");        \
+      for (unsigned i = 0; i < 16; i += n)                                     \
+          std::memcpy(v.expected.data() + i,                                   \
+                      v.x.data() + (i / (2 * n)) * (2 * n) + offset, n);       \
+      return v.check();)
 // Immediate 0 selects unsigned byte equal-any and the least-significant
 // matching index (I) or compact result bits (M). Verify all output bytes.
-#define STRING_CHECK(op,cap,kind,store) ROW(op,kind,cap, \
- bool edge=v.x[0]==0;v.x={1,2,3,0};v.mask={5,6,2,7,3,0}; \
- if(edge){v.mask[2]=9;v.mask[4]=8;} \
- asm volatile("movdqu %1,%%xmm1; movdqu %2,%%xmm2; " #op " $0,%%xmm2,%%xmm1; " store \
- : "+m"(v.out):"m"(v.x),"m"(v.mask),"a"(3),"d"(5):"xmm0","xmm1","xmm2","rcx","cc","memory"); \
- v.expected[0]=kind?(edge?0:20):(edge?16:2);return v.check();)
-#define INDEX(op,cap) STRING_CHECK(op,cap,0,"movl %%ecx,%0")
-#define BITMASK(op,cap) STRING_CHECK(op,cap,1,"movdqu %%xmm0,%0")
+#define STRING_CHECK(op, cap, kind, store)                                     \
+  ROW(                                                                         \
+      op, kind, cap, bool edge = v.x[0] == 0; v.x = {1, 2, 3, 0};              \
+      v.mask = {5, 6, 2, 7, 3, 0}; if (edge) {                                 \
+        v.mask[2] = 9;                                                         \
+        v.mask[4] = 8;                                                         \
+      } asm volatile("movdqu %1,%%xmm1; movdqu %2,%%xmm2; " #op                \
+                     " $0,%%xmm2,%%xmm1; " store : "+m"(v.out) : "m"(v.x),     \
+                     "m"(v.mask), "a"(3), "d"(5) : "xmm0", "xmm1", "xmm2",     \
+                     "rcx", "cc", "memory");                                   \
+      v.expected[0] = kind ? (edge ? 0 : 20) : (edge ? 16 : 2);                \
+      return v.check();)
+#define INDEX(op, cap) STRING_CHECK(op, cap, 0, "movl %%ecx,%0")
+#define BITMASK(op, cap) STRING_CHECK(op, cap, 1, "movdqu %%xmm0,%0")
 // clang-format off
 // K register clobbers require an AVX-512 target on GCC. Run the gate
 // before entering any of these functions, including their prologues.
@@ -281,19 +342,21 @@ const Test cases[]={
 #undef INDEX
 #undef BITMASK
 } // namespace
-size_t count(){return std::size(cases);}
-const char* name(size_t i){return i<count()?cases[i].name:nullptr;}
-unsigned char run(size_t i){
- if(i>=count())return 2;
- auto &t=cases[i];
- if(!available(t.cap))return 13;
- Sample v(t.edge);
- return t.test(v)?0:10;
+size_t count() { return std::size(cases); }
+const char *name(size_t i) { return i < count() ? cases[i].name : nullptr; }
+unsigned char run(size_t i) {
+  if (i >= count())
+    return 2;
+  auto &t = cases[i];
+  if (!available(t.cap))
+    return 13;
+  Sample v(t.edge);
+  return t.test(v) ? 0 : 10;
 }
 #else
-size_t count(){return 0;}
-const char* name(size_t){return nullptr;}
-unsigned char run(size_t){return 2;}
+size_t count() { return 0; }
+const char *name(size_t) { return nullptr; }
+unsigned char run(size_t) { return 2; }
 #endif
-}
+} // namespace vector_extra
 EXPORT_SUITE(vector_extra);
