@@ -43,3 +43,16 @@ UCONV(sd,double)
  SIMD(vfpclass##p,zmm,avx512dq,WINPUT(T) v.a.set<T>(0,edge?0:1);u32 m;asm volatile("vmovdqu64 %1,%%zmm0\n\tvfpclass" #p " $2,%%zmm0,%%k1\n\tkmovw %%k1,%0":"=r"(m):"m"(v.a):"xmm0");return m==edge;)
 SPECIAL_SET(ss,ps,float)
 SPECIAL_SET(sd,pd,double)
+// Exact cancellation uses the immediate's rounding direction for the
+// subtraction too. Compare every bit so +0 and -0 are not interchangeable.
+#define REDUCE_EXACT(s,p,T,mode,imm,zero) \
+ FP(vreduce##s,xmm_##mode,avx512dq,WINPUT(T) \
+    X("vreduce" #s " $" #imm ",%%xmm0,%%xmm0,%%xmm0"); \
+    v.w.set<T>(0,T(zero));return v.r.matches(v.w,sizeof(T));) \
+ SIMD(vreduce##p,zmm_##mode,avx512dq,WINPUT(T) \
+    ZV("vreduce" #p " $" #imm ",%%zmm0,%%zmm0");LANES(64,T,zero))
+REDUCE_EXACT(ss,ps,float,down,1,-0.0)
+REDUCE_EXACT(sd,pd,double,down,1,-0.0)
+REDUCE_EXACT(ss,ps,float,nearest,0,0.0)
+REDUCE_EXACT(sd,pd,double,nearest,0,0.0)
+#undef REDUCE_EXACT

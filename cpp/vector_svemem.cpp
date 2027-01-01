@@ -246,8 +246,10 @@ unsigned char run(size_t i) {
   if (!vl || vl > 256 || vl % 16 != 0)
     return 10;
   if (t.repeat > vl)
-    return 13;
-  Bank actual{};
+    return 14;
+  // Keep the tested spans inside one page. First-fault and non-faulting
+  // loads may legally stop early when a translation boundary intervenes.
+  alignas(4096) Bank actual{};
   for (size_t n = 0; n < actual.memory.size(); ++n) {
     actual.memory[n] = static_cast<unsigned char>(17 + 59 * n + n / 256);
     actual.regs[n] = static_cast<unsigned char>(79 + 37 * n + n / 256);

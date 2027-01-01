@@ -10,30 +10,62 @@
 namespace vector_legacy {
 using std::size_t;
 #ifdef __x86_64__
-struct Test { const char* name; unsigned char (*run)(); };
-struct alignas(64) Area { uint8_t bytes[512]; };
-static volatile double first=8,second=2;
-static volatile int16_t integer=2;
-static bool close_to(double got,double want){
- if(got==want)return true;
- if(std::isfinite(got)&&std::abs(got-want)<1e-13)return true;
- std::fprintf(stderr,"expected %.17g, observed %.17g",want,got);return false;
+struct Test {
+  const char *name;
+  unsigned char (*run)();
+};
+struct alignas(64) Area {
+  uint8_t bytes[512];
+};
+static volatile double first = 8, second = 2;
+static volatile int16_t integer = 2;
+static bool close_to(double got, double want) {
+  if (got == want)
+    return true;
+  if (std::isfinite(got) && std::abs(got - want) < 1e-13)
+    return true;
+  std::fprintf(stderr, "expected %.17g, observed %.17g", want, got);
+  return false;
 }
-static bool cpuid(unsigned bit){unsigned a,b,c,d;return __get_cpuid(1,&a,&b,&c,&d)&&(c&(1U<<bit));}
-#define FP(id,...) {"fp.x86_64." #id,[]()->unsigned char{__VA_ARGS__}},
-#define SIMD(id,...) {"simd.x86_64." #id,[]()->unsigned char{__VA_ARGS__}},
-#define VALUE(id,code,a,b,expect) FP(id.f64.value,double x=a,y=b,out;asm volatile(code "\n\tfstpl %0":"=m"(out):"m"(x),"m"(y):"st","st(1)","memory","cc","eax");return close_to(out,expect)?0:10;)
-#define ONE(op,x,expect) VALUE(op,"fldl %1; " #op,x,0,expect)
-#define CONSTANT(op,expect) VALUE(op,#op,0,0,expect)
-#define TWO(op,expect) VALUE(op,"fldl %1; fldl %2; " #op,first,second,expect)
-#define MEMORY(op,expect) VALUE(op,"fldl %1; " #op "l %2",first,second,expect)
-#define INTEGER(op,expect) FP(op.i16.value,double x=first,out;int16_t n=integer;asm volatile("fldl %1; " #op "s %2; fstpl %0":"=m"(out):"m"(x),"m"(n):"st");return close_to(out,expect)?0:10;)
-#define CMOV(op,init) VALUE(op,"fldl %1; fldl %2; " init "; " #op " %%st(1),%%st",first,second,8)
-#define COMPARE(op,cmd,bits) FP(op.f64.less,double x=first,y=second;uint16_t status;asm volatile("fldl %1; fldl %2; " cmd "; fnstsw %%ax":"=a"(status):"m"(x),"m"(y):"st","st(1)");return (status&0x4500)==bits?0:10;)
-#define COMI(op) FP(op.f64.less,double x=first,y=second;unsigned char below;asm volatile("fldl %1; fldl %2; " #op " %%st(1),%%st; setb %0":"=qm"(below):"m"(x),"m"(y):"st","st(1)","cc");return below?0:10;)
-#define CW(op,code) FP(op.control.roundtrip,uint16_t cw=0x077f,out;asm volatile(code "; fnstcw %0":"=m"(out):"m"(cw):"memory");return out==0x077f?0:10;)
-#define FX_SAVE(op) FP(op.state.capture,Area a{};asm volatile("fld1; " #op " %0":"=m"(a)::"st","memory");return a.bytes[0]==0x7f&&a.bytes[1]==3&&a.bytes[4]==0x80?0:10;)
-#define FX_RESTORE(op,save) FP(op.state.restore,Area a{};double out;asm volatile("fld1; " #save " %0; fninit; " #op " %0; fstpl %1":"=m"(a),"=m"(out)::"st","memory");return out==1?0:10;)
+static bool cpuid(unsigned bit) {
+  unsigned a, b, c, d;
+  return __get_cpuid(1, &a, &b, &c, &d) && (c & (1U << bit));
+}
+#define FP(id, ...) {"fp.x86_64." #id, []() -> unsigned char { __VA_ARGS__ }},
+#define SIMD(id, ...) {"simd.x86_64." #id, []() -> unsigned char { __VA_ARGS__ }},
+#define VALUE(id, code, a, b, expect)                                                                        \
+  FP(id.f64.value, double x = a, y = b, out;                                                                 \
+     asm volatile(code "\n\tfstpl %0" : "=m"(out) : "m"(x), "m"(y) : "st", "st(1)", "memory", "cc", "eax");  \
+     return close_to(out, expect) ? 0 : 10;)
+#define ONE(op, x, expect) VALUE(op, "fldl %1; " #op, x, 0, expect)
+#define CONSTANT(op, expect) VALUE(op, #op, 0, 0, expect)
+#define TWO(op, expect) VALUE(op, "fldl %1; fldl %2; " #op, first, second, expect)
+#define MEMORY(op, expect) VALUE(op, "fldl %1; " #op "l %2", first, second, expect)
+#define INTEGER(op, expect)                                                                                  \
+  FP(op.i16.value, double x = first, out; int16_t n = integer;                                               \
+     asm volatile("fldl %1; " #op "s %2; fstpl %0" : "=m"(out) : "m"(x), "m"(n) : "st");                     \
+     return close_to(out, expect) ? 0 : 10;)
+#define CMOV(op, init) VALUE(op, "fldl %1; fldl %2; " init "; " #op " %%st(1),%%st", first, second, 8)
+#define COMPARE(op, cmd, bits)                                                                               \
+  FP(op.f64.less, double x = first, y = second; uint16_t status;                                             \
+     asm volatile("fldl %1; fldl %2; " cmd "; fnstsw %%ax" : "=a"(status) : "m"(x), "m"(y) : "st", "st(1)"); \
+     return (status & 0x4500) == bits ? 0 : 10;)
+#define COMI(op)                                                                                             \
+  FP(op.f64.less, double x = first, y = second; unsigned char below;                                         \
+     asm volatile("fldl %1; fldl %2; " #op " %%st(1),%%st; setb %0" : "=qm"(below) : "m"(x), "m"(y) : "st",  \
+                  "st(1)", "cc");                                                                            \
+     return below ? 0 : 10;)
+#define CW(op, code)                                                                                         \
+  FP(op.control.roundtrip, uint16_t cw = 0x077f, out;                                                        \
+     asm volatile(code "; fnstcw %0" : "=m"(out) : "m"(cw) : "memory"); return out == 0x077f ? 0 : 10;)
+#define FX_SAVE(op)                                                                                          \
+  FP(op.state.capture, Area a{}; asm volatile("fld1; " #op " %0" : "=m"(a)::"st", "memory");                 \
+     return a.bytes[0] == 0x7f && a.bytes[1] == 3 && a.bytes[4] == 0x80 ? 0 : 10;)
+#define FX_RESTORE(op, save)                                                                                 \
+  FP(op.state.restore, Area a{}; double out;                                                                 \
+     asm volatile("fld1; " #save " %0; fninit; " #op " %0; fstpl %1" : "=m"(a), "=m"(out)::"st", "memory");  \
+     return out == 1 ? 0 : 10;)
+// clang-format off
 const Test tests[]={
  CONSTANT(fld1,1) CONSTANT(fldz,0) CONSTANT(fldpi,3.141592653589793)
  CONSTANT(fldl2e,1.4426950408889634) CONSTANT(fldl2t,3.321928094887362)
@@ -91,19 +123,22 @@ const Test tests[]={
  FX_SAVE(fxsave) FX_SAVE(fxsave64) FX_RESTORE(fxrstor,fxsave) FX_RESTORE(fxrstor64,fxsave64)
 #include "vector_mmx.inc"
 };
-size_t count(){return std::size(tests);}
-const char*name(size_t i){return tests[i].name;}
-unsigned char run(size_t i){
- Area old;
- asm volatile("fxsave64 %0; fninit":"=m"(old)::"memory");
- auto rc=tests[i].run();
- asm volatile("fxrstor64 %0"::"m"(old):"memory","xmm0","xmm1","xmm2","xmm3","xmm4","xmm5","xmm6","xmm7","xmm8","xmm9","xmm10","xmm11","xmm12","xmm13","xmm14","xmm15");
- return rc;
+// clang-format on
+size_t count() { return std::size(tests); }
+const char *name(size_t i) { return tests[i].name; }
+unsigned char run(size_t i) {
+  Area old;
+  asm volatile("fxsave64 %0; fninit" : "=m"(old)::"memory");
+  auto rc = tests[i].run();
+  asm volatile("fxrstor64 %0" ::"m"(old)
+               : "memory", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6", "xmm7", "xmm8", "xmm9",
+                 "xmm10", "xmm11", "xmm12", "xmm13", "xmm14", "xmm15");
+  return rc;
 }
 #else
-size_t count(){return 0;}
-const char *name(size_t){return nullptr;}
-unsigned char run(size_t){return 2;}
+size_t count() { return 0; }
+const char *name(size_t) { return nullptr; }
+unsigned char run(size_t) { return 2; }
 #endif
-}
+} // namespace vector_legacy
 EXPORT_SUITE(vector_legacy);

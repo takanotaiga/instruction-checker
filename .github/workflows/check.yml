@@ -52,6 +52,7 @@ jobs:
               echo '~~~'
             } >> "$GITHUB_STEP_SUMMARY"
           done
+          python3 scripts/verify_vectors.py
           test "$failed" = 0
       - name: Execute integer ISA and GPR cases
         if: always() && steps.vector.outcome != 'skipped'

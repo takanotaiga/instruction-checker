@@ -18,10 +18,11 @@ impl Gen {
             id.clone()
         };
         let absent = self.apple && gate == "Sve";
+        let store = role == "store";
         let func = if absent { "nullptr" } else { &id };
         writeln!(
             self.rows,
-            "{{\"vreg.{arch}.{reg}.{role}\",Gate::{gate},Bank::{layout},{idx},{func}}},"
+            "{{\"vreg.{arch}.{reg}.{role}\",Gate::{gate},Bank::{layout},{idx},{store},{func}}},"
         )
         .unwrap();
         if absent {
@@ -77,6 +78,7 @@ impl Gen {
                 "Ymm" | "Legacy" | "Vex" => ("ymm", 16, 32, "vmovdqu"),
                 "Zmm" | "Evex128" | "Evex256" => ("zmm", 32, 64, "vmovdqu64"),
                 "Mask" => ("k", 8, 2, "kmovw"),
+                "Mask64" => ("k", 8, 8, "kmovq"),
                 "Mmx" => ("mm", 8, 8, "movq"),
                 "X87" => ("st", 8, 8, ""),
                 _ => unreachable!(),
@@ -86,11 +88,11 @@ impl Gen {
             }
             if layout == "X87" {
                 for n in (0..8).rev() {
-                    writeln!(a, "fldl {}(%rdi)", n * 8).unwrap();
+                    writeln!(a, "fldt {}(%rdi)", n * 10).unwrap();
                 }
                 writeln!(a, "{target}").unwrap();
                 for n in 0..8 {
-                    writeln!(a, "fstpl {}(%rsi)", n * 8).unwrap();
+                    writeln!(a, "fstpt {}(%rsi)", n * 10).unwrap();
                 }
             } else {
                 for n in 0..count {
@@ -123,6 +125,14 @@ impl Gen {
                     layout,
                     i,
                     &format!("ldr {pref}{i},[x0,#{}]", 16 * j),
+                );
+                self.row(
+                    &format!("{pref}{i}"),
+                    "store",
+                    "Neon",
+                    layout,
+                    i,
+                    &format!("str {pref}{i},[x1,#528]"),
                 );
             }
             self.row(
@@ -226,6 +236,14 @@ impl Gen {
         }
         for i in 0..8 {
             let j = (i + 1) % 8;
+            self.row(
+                &format!("k{i}"),
+                "copy64",
+                "Avx512bw",
+                "Mask64",
+                i,
+                &format!("kmovq %k{j},%k{i}"),
+            );
             self.row(
                 &format!("k{i}"),
                 "copy",

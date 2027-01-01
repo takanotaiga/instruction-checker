@@ -245,3 +245,77 @@ fn isa_group_preserves_instruction_boundaries() {
                 .all(|s| s.contains(".add.") && s.contains("PASS"))
     );
 }
+
+#[test]
+fn vector_registers_have_separate_alias_and_width_checks() {
+    let list = Command::new(IC).args(["list", "vreg"]).output().unwrap();
+    assert!(list.status.success());
+    let names = String::from_utf8(list.stdout).unwrap();
+    let expected: &[&str] = if cfg!(target_arch = "aarch64") {
+        &[
+            "v31.alias",
+            "v31.copy",
+            "b0.load",
+            "h1.store",
+            "s30.load",
+            "d7.store",
+            "q31.store",
+            "z31.copy",
+            "p15.copy",
+            "ffr.write",
+        ]
+    } else {
+        &[
+            "xmm15.legacy_preserve",
+            "xmm15.vex_clear",
+            "xmm31.evex_clear",
+            "ymm31.evex_clear",
+            "zmm31.copy",
+            "k7.copy64",
+            "st7.swap",
+            "mm7.copy",
+        ]
+    };
+    for key in expected {
+        assert!(
+            names.lines().any(|name| name.ends_with(&format!(".{key}"))),
+            "{key}"
+        );
+    }
+}
+
+#[test]
+fn vector_and_scalar_fp_add_are_distinct_and_pass() {
+    let names = if cfg!(target_arch = "aarch64") {
+        ["fadd", "fadd"]
+    } else {
+        ["addps", "addss"]
+    };
+    for (suite, op) in ["simd", "fp"].into_iter().zip(names) {
+        let group = if cfg!(target_arch = "aarch64") {
+            if suite == "simd" { "advsimd" } else { "scalar" }
+        } else {
+            "sse"
+        };
+        let result = Command::new(IC)
+            .args([
+                "check",
+                suite,
+                "--group",
+                group,
+                "--filter",
+                &format!(".{op}."),
+                "--batch-size",
+                "4",
+            ])
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+        let text = String::from_utf8(result.stdout).unwrap();
+        assert!(
+            text.lines()
+                .any(|s| s.starts_with(&format!("{suite}.")) && s.contains("PASS"))
+        );
+        assert!(!text.contains("SKIP"));
+    }
+}

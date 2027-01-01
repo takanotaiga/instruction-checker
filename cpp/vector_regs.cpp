@@ -13,7 +13,7 @@
 
 namespace vreg {
 using std::size_t;
-enum class Gate { Neon, Sve, Sse2, Avx, Avx512, Avx512vl, Mmx, X87 };
+enum class Gate { Neon, Sve, Sse2, Avx, Avx512, Avx512vl, Avx512bw, Mmx, X87 };
 enum class Bank {
   B,
   H,
@@ -32,6 +32,7 @@ enum class Bank {
   Evex128,
   Evex256,
   Mask,
+  Mask64,
   Mmx,
   X87
 };
@@ -41,6 +42,7 @@ struct Case {
   Gate gate;
   Bank bank;
   size_t index;
+  bool store;
   void (*run)(const unsigned char *, unsigned char *);
 };
 constexpr Case cases[] = {
@@ -62,6 +64,9 @@ static bool available(Gate g) {
     return __builtin_cpu_supports("avx");
   case Gate::Avx512:
     return __builtin_cpu_supports("avx512f");
+  case Gate::Avx512bw:
+    return __builtin_cpu_supports("avx512f") &&
+           __builtin_cpu_supports("avx512bw");
   case Gate::Avx512vl:
     return __builtin_cpu_supports("avx512f") &&
            __builtin_cpu_supports("avx512vl");
@@ -123,6 +128,10 @@ unsigned char run(size_t i) {
     stride = bytes = 2;
     break;
   case Bank::X87:
+    n = 8;
+    stride = bytes = 10;
+    break;
+  case Bank::Mask64:
   case Bank::Mmx:
     n = 8;
     stride = bytes = 8;
@@ -154,18 +163,24 @@ unsigned char run(size_t i) {
         in[r * stride + j] =
             static_cast<unsigned char>((r * 61 + j * 19) ^ seed);
       if (t.bank == Bank::X87) {
-        double value = (seed == 0x57 ? 1.0 : -1.0) * (1.25 + r);
-        std::memcpy(in + r * stride, &value, sizeof value);
+        // Explicit integer bit, finite exponent, and low fraction bits
+        // that a conversion through binary64 would lose.
+        in[r * stride + 7] |= 0x80;
+        in[r * stride + 8] = 0xf8 + r;
+        in[r * stride + 9] = seed == 0x57 ? 0x3f : 0xbf;
       }
     }
     // WRFFR accepts a monotonic predicate, with active bits at the low end.
     if (t.bank == Bank::Ffr)
       for (size_t j = 0; j < stride; ++j)
-        in[j] = j < stride / 2 ? 255 : 0;
-    const size_t size = n * stride;
-    std::memcpy(expected, in, size);
+        in[j] = j < (seed == 0x57 ? stride / 2 : stride) ? 255 : 0;
+    const size_t size = n * stride + (t.store ? 48 : 0);
+    std::memcpy(expected, in, n * stride);
     auto dest = expected + t.index * stride;
-    if (t.bank == Bank::Not) {
+    if (t.store) {
+      std::fill(expected + 512, expected + size, 0x5a);
+      std::memcpy(expected + 528, in + t.index * stride, bytes);
+    } else if (t.bank == Bank::Not) {
       for (size_t j = 0; j < bytes; ++j)
         dest[j] ^= 0xff;
     } else if (t.bank == Bank::X87) {
@@ -179,6 +194,11 @@ unsigned char run(size_t i) {
     }
     for (size_t j = 0; j < size; ++j)
       out[j] = ~expected[j];
+    if (t.store) {
+      std::fill(out + 512, out + size, 0x5a);
+      for (size_t j = 0; j < bytes; ++j)
+        out[528 + j] = ~expected[528 + j];
+    }
     t.run(in, out);
     for (size_t j = 0; j < size; ++j)
       if (out[j] != expected[j]) {

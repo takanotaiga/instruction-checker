@@ -36,6 +36,36 @@ ic check cpp --csv --show --jobs 4 --batch-size 64
 
 終了コードは 0 が成功（SKIP 混在可）、1 が失敗あり、2 が引数・入出力エラー、対象なし、または全件 SKIP です。
 
+## SIMD・浮動小数点・ベクトルレジスタ
+
+```sh
+ic coverage simd
+ic coverage fp
+ic coverage vreg --detail
+ic check simd --csv --show -j 4
+ic check fp --csv --show -j 4
+ic check vreg --csv --show -j 4
+ic coverage simd --from ic-simd.csv
+```
+
+`ic coverage` は新しく検査を実行します。`--from` を付けると指定した CSV だけを集計します。全スイートの名前は `ic list simd`、`ic list fp`、`ic list vreg` でそれぞれ確認できます。1件ずつ別プロセスで実行して診断を取得する場合は `--batch-size 1` を指定してください。
+
+| スイート | ARM64 | x86_64 |
+| --- | --- | --- |
+| `simd` | AdvSIMD 318、SVE 系 590 | MMX、SSE、AVX、AVX2、FMA、AVX-512 等の 735 命令名 |
+| `fp` | スカラー FP 48 命令名 | x87、スカラー SSE・AVX 系など 213 命令名 |
+| `vreg` | 固定長 192 表記、可変長 49 表記 | XMM、YMM、ZMM 各32、K、MM、ST 各8の計120表記 |
+
+[対象と除外範囲](docs/vector-catalog.md)を参照してください。ベクトルの浮動小数点演算は `simd` に含めます。例えば ARM64 では `ic check fp --filter .fadd.` と `ic check simd --group advsimd --filter .fadd.` でスカラーとベクトルを個別に検査できます。x86_64 では `ic check fp --group x87` や `ic check simd --group avx512` で絞り込めます。
+
+[レジスタ検査](cpp/vector_regs.cpp)は、レーンごとに異なる既知値を設定し、固定オペランドの命令を発行してから同じレジスタ群全体を保存し、変更対象外の値も照合します。CI では[生成したアセンブリ](build_vector.rs)の検査ラベル直後に対象レジスタが現れることを逆アセンブルで確認します。
+
+- ARM64 の B/H/S/D/Q/V は同じ32本のレジスタの幅別表記です。ロード時の上位クリア、ストア範囲の前後、レジスタ間転送、同じレジスタを入力と出力にするケースを検査します。Linux では SVE の実行時ベクトル長に合わせて Z0〜Z31、P0〜P15、FFR も検査します。
+- x86_64 では SSE の上位保持と VEX・EVEX の上位クリアを分けます。マスクは16/64ビット幅、x87 スタックは80ビットの値で比較します。対応する拡張が一部しか使えない場合は同じレジスタ表記でも PARTIAL になります。
+- 命令名の登録率、全ケースの成功率、実行可能な CPU 拡張の範囲は異なります。SKIP は成功に含めません。スカラー命令の全丸めモードや、全レジスタと全オペランドの直積を網羅する検査ではありません。
+
+[QEMU TCG による補足検査](scripts/qemu-arm/README.md)では、Arm の命令語を OS なしのゲストで再実行します。この結果はホストの機能公開や ABI の検証には使わず、ネイティブの集計から分離しています。
+
 ## 整数 ISA と汎用レジスタ
 
 ```sh
@@ -46,7 +76,7 @@ ic check isa --filter .add. --batch-size 1 --show
 ic check reg --group gpr64 --show
 ```
 
-`coverage` は引数なしで実行すると検査を新しく実行して集計します。既存の実行結果を確認する場合は、以下のように同じ OS・アーキテクチャで取得した CSV を指定します。既定では `isa` と `reg` は最大64件を1プロセスで実行します。1件ずつ隔離して調べる場合は `--batch-size 1` を指定してください。
+`coverage` は引数なしで実行すると検査を新しく実行して集計します。既存の実行結果を確認する場合は、以下のように同じ OS・アーキテクチャで取得した CSV を指定します。既定では `isa`、`reg`、`simd`、`fp`、`vreg` は最大64件を1プロセスで実行します。1件ずつ隔離して調べる場合は `--batch-size 1` を指定してください。
 
 ```sh
 ic check isa -j 4 --csv

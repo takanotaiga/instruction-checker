@@ -2,7 +2,8 @@
 #include <array>
 #include <string_view>
 #include <vector>
-extern const Registry vector_arm_registry, vector_sveextra_registry, vector_svefp_registry, vector_sve2_registry, vector_svemem_registry, vector_sve_registry, vector_x86_registry,
+extern const Registry vector_arm_registry, vector_sveextra_registry, vector_svefp_registry,
+    vector_sve2_registry, vector_svemem_registry, vector_sve_registry, vector_x86_registry,
     vector_extra_registry, vector_legacy_registry, vreg_registry;
 namespace {
 struct Probe {
@@ -14,13 +15,12 @@ const Index &inventory() {
   static const Index groups = [] {
     Index entries;
     for (const auto *suite :
-         {&vector_arm_registry, &vector_sveextra_registry, &vector_svefp_registry, &vector_sve2_registry, &vector_svemem_registry, &vector_sve_registry, &vector_x86_registry, &vector_extra_registry,
+         {&vector_arm_registry, &vector_sveextra_registry, &vector_svefp_registry, &vector_sve2_registry,
+          &vector_svemem_registry, &vector_sve_registry, &vector_x86_registry, &vector_extra_registry,
           &vector_legacy_registry, &vreg_registry}) {
       for (std::size_t i = 0; i < suite->count(); ++i) {
         const std::string_view name = suite->name(i);
-        unsigned id = name.starts_with("simd.") ? 0
-                      : name.starts_with("fp.") ? 1
-                                                : 2;
+        unsigned id = name.starts_with("simd.") ? 0 : name.starts_with("fp.") ? 1 : 2;
         entries[id].push_back({suite, i});
       }
     }

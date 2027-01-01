@@ -328,13 +328,25 @@ mod tests {
     use super::*;
     #[test]
     fn inventory_is_independent_and_complete() {
-        for lang in [Language::Isa, Language::Reg] {
+        for lang in [
+            Language::Isa,
+            Language::Reg,
+            Language::Simd,
+            Language::Fp,
+            Language::Vreg,
+        ] {
             let audit = Audit::new(lang).unwrap();
             let denominator = match (lang, ARM) {
                 (Language::Isa, true) => 301,
                 (Language::Isa, false) => 180,
                 (Language::Reg, true) => 66,
                 (Language::Reg, false) => 68,
+                (Language::Vreg, true) => 241,
+                (Language::Vreg, false) => 120,
+                (Language::Simd, true) => 908,
+                (Language::Simd, false) => 735,
+                (Language::Fp, true) => 48,
+                (Language::Fp, false) => 213,
                 _ => unreachable!(),
             };
             assert_eq!(audit.entries.len(), denominator);
