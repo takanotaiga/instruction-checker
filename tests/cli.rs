@@ -1,0 +1,58 @@
+use std::{fs, process::Command};
+const IC: &str = env!("CARGO_BIN_EXE_ic");
+#[test]
+fn default_csv_and_table() {
+    let dir = std::env::temp_dir().join(format!("ic-test-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let out = Command::new(IC)
+        .current_dir(&dir)
+        .args([
+            "check",
+            "cpp",
+            "--csv",
+            "--show",
+            "--filter",
+            "language.spaceship",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let table = String::from_utf8(out.stdout).unwrap();
+    assert!(table.contains("language.spaceship") && table.contains("PASS"));
+    let bytes = fs::read(dir.join("ic-cpp.csv")).unwrap();
+    fs::remove_file(dir.join("ic-cpp.csv")).unwrap();
+    fs::remove_dir(dir).unwrap();
+    let mut csv = csv::Reader::from_reader(&bytes[..]);
+    let mut rows = csv.records();
+    let row = rows.next().unwrap().unwrap();
+    assert_eq!(&row[1], "language.spaceship");
+    assert_eq!(&row[2], "PASS");
+    assert!(rows.next().is_none());
+}
+#[test]
+fn empty_selection_is_an_error() {
+    let out = Command::new(IC)
+        .args(["check", "cpp", "--filter", "no_such_case"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+}
+#[test]
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+fn native_simd() {
+    let out = Command::new(IC)
+        .args(["check", "cpp", "--filter", "simd."])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let text = String::from_utf8(out.stdout).unwrap();
+    let baseline = if cfg!(target_arch = "x86_64") {
+        "simd.sse2"
+    } else {
+        "simd.neon"
+    };
+    assert!(
+        text.lines()
+            .any(|s| s.starts_with(baseline) && s.contains("PASS"))
+    );
+}

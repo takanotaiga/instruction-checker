@@ -1,0 +1,48 @@
+name: Native checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cpp:
+    name: C++20 on ${{ matrix.runner }} (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26
+            arch: arm64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+          - runner: ubuntu-24.04
+            arch: x86_64
+    steps:
+      - uses: actions/checkout@v6
+      - name: Verify native environment
+        run: |
+          uname -a
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          c++ --version
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustc +stable -vV
+      - name: Build release binary
+        run: cargo +stable build --release --locked
+      - name: Execute all checks
+        id: suite
+        run: ./target/release/ic check cpp --csv --show
+      - name: Save results even if a check failed
+        if: always() && steps.suite.outcome != 'skipped'
+        uses: actions/upload-artifact@v6
+        with:
+          name: ic-cpp-${{ matrix.runner }}-${{ matrix.arch }}
+          path: ic-cpp.csv
+          if-no-files-found: error
+      - name: Test CLI
+        run: cargo +stable test --release --locked
