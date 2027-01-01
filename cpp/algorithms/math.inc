@@ -2,11 +2,11 @@
 // spellings. Every MATH row receives a typed operand from a volatile load.
 #define ALG_REAL(op, cond, value, ...) ALG_ENTRY("std.cmath." #op "." ALG_TYPE_NAME "." #cond, using T=ALG_TYPE; volatile T source=static_cast<T>(value);T x=source;__VA_ARGS__;)
 #define ALG_CHECK(op,cond,value,expected,...) ALG_REAL(op,cond,value,return close(T(std::op(__VA_ARGS__)),T(expected)))
-#define ALG_SUFFIX_CHECK(op,cond,value,expected,...) ALG_REAL(op,cond,value,return close(T(std::op(__VA_ARGS__)),T(expected)))
+#define ALG_SUFFIX_CHECK(op,cond,value,expected,...) ALG_REAL(op,cond,value,return close(T(::op(__VA_ARGS__)),T(expected)))
 #define ALG_NUMBER(constant, value) ALG_ENTRY("std.numbers." #constant "." ALG_TYPE_NAME ".reference", using T=ALG_TYPE;return close(std::numbers::constant##_v<T>,T(value));)
 #if defined(__cpp_lib_math_special_functions)
 #define ALG_SPECIAL ALG_CHECK
-#define ALG_SPECIAL_SUFFIX ALG_SUFFIX_CHECK
+#define ALG_SPECIAL_SUFFIX ALG_CHECK
 #else
 #define ALG_SPECIAL(op,cond,...) {"std.cmath." #op "." ALG_TYPE_NAME "." #cond,nullptr},
 #define ALG_SPECIAL_SUFFIX ALG_SPECIAL

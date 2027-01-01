@@ -165,3 +165,40 @@ template<class C> auto set_nodes() {
  };
  RETURNS
 }
+
+// The probe cannot be converted to the key type, so these calls require
+// transparent lookup and cannot silently select the key_type overload.
+struct Probe {
+ int key;
+ friend bool operator==(Probe p,int key){return p.key==key;}
+ friend bool operator<(Probe p,int key){return p.key<key;}
+ friend bool operator<(int key,Probe p){return key<p.key;}
+};
+struct ProbeHash {
+ using is_transparent=void;
+ size_t operator()(int x) const {return hash<int>{}(x);}
+ size_t operator()(Probe p) const {return (*this)(p.key);}
+};
+template<class C> auto transparent_lookup(){
+ static constexpr Test tests[]={
+ CT(find.transparent,C a=bank<C>();return a.find(Probe{1})==a.begin();)
+ CT(find.transparent_const,const C a=bank<C>();return a.find(Probe{1})==a.begin();)
+ CT(find.transparent_miss,C a=bank<C>();return a.find(Probe{2})==a.end();)
+ CR(count.transparent,bank<C>().count(Probe{1})==1)
+ CR(count.transparent_miss,bank<C>().count(Probe{2})==0)
+ CR(contains.transparent,bank<C>().contains(Probe{1}))
+ CR(contains.transparent_miss,!bank<C>().contains(Probe{2}))
+ CT(equal_range.transparent,C a=bank<C>();auto [l,h]=a.equal_range(Probe{1});return l==a.begin()&&h==a.end();)
+ CT(equal_range.transparent_const,const C a=bank<C>();auto [l,h]=a.equal_range(Probe{1});return l==a.begin()&&h==a.end();)
+ };
+ RETURNS
+}
+template<class C> auto transparent_bounds(){
+ static constexpr Test tests[]={
+ CT(lower_bound.transparent,C a=bank<C>();return a.lower_bound(Probe{1})==a.begin();)
+ CT(lower_bound.transparent_const,const C a=bank<C>();return a.lower_bound(Probe{1})==a.begin();)
+ CT(upper_bound.transparent,C a=bank<C>();return a.upper_bound(Probe{1})==a.end();)
+ CT(upper_bound.transparent_const,const C a=bank<C>();return a.upper_bound(Probe{1})==a.end();)
+ };
+ RETURNS
+}

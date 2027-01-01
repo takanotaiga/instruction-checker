@@ -202,3 +202,83 @@ template<class T> auto strings(){
  };
  RETURNS
 }
+template<class T> auto char_traits_checks(){
+ using C=char_traits<T>;
+ static constexpr T abc[]{'a','b','c',0};
+ static constexpr Test tests[]={
+ CT(assign.one,T c{};C::assign(c,T('a'));return c=='a';)
+ CT(assign.count,T s[2]{};C::assign(s,2,T('a'));return s[0]=='a'&&s[1]=='a';)
+ CR(eq.same,C::eq('a','a'))
+ CR(lt.ascending,C::lt('a','b'))
+ CR(compare.lexical,C::compare(abc,abc+1,2)<0)
+ CR(length.terminated,C::length(abc)==3)
+ CR(find.present,C::find(abc,3,'b')==abc+1)
+ CR(find.absent,C::find(abc,3,'d')==nullptr)
+ CT(move.overlap,T s[]{'a','b','c'};C::move(s+1,s,2);return s[1]=='a'&&s[2]=='b';)
+ CT(copy.separate,T s[3]{};C::copy(s,abc,3);return C::compare(s,abc,3)==0;)
+ CR(to_char_type.roundtrip,C::to_char_type(C::to_int_type('b'))=='b')
+ CR(to_int_type.distinct,C::to_int_type('b')!=C::to_int_type('a'))
+ CR(eq_int_type.same,C::eq_int_type(C::to_int_type('a'),C::to_int_type('a')))
+ CR(eof.distinct,C::eof()!=C::to_int_type('a'))
+ CR(not_eof.eof,C::not_eof(C::eof())!=C::eof())
+ CR(not_eof.normal,C::not_eof(C::to_int_type('a'))==C::to_int_type('a'))
+ };
+ RETURNS
+}
+
+template<class T> auto string_io(){
+ using S=basic_string<T>;
+ using V=basic_string_view<T>;
+ using In=basic_istringstream<T>;
+ using Out=basic_ostringstream<T>;
+ static constexpr T abc[]{'a','b','c',0};
+ static constexpr T number[]{'4','2',0};
+ static constexpr Test tests[]={
+ CT(stream_insert.string,Out out;out<<S(abc);return out.str()==abc;)
+ CT(stream_insert.view,Out out;out<<V(abc);return out.str()==abc;)
+ CT(stream_extract.string,In in{S(abc)};S s;in>>s;return s==abc;)
+ CT(getline.stream,In in{S(abc)};S s;std::getline(in,s);return s==abc;)
+ CT(getline.move,S s;std::getline(In{S(abc)},s);return s==abc;)
+ CT(getline.delimiter,In in{S(abc)};S s;std::getline(in,s,T('b'));return s==S(1,'a');)
+ CT(getline.move_delimiter,S s;std::getline(In{S(abc)},s,T('b'));return s==S(1,'a');)
+#define PARSE(fn) \
+ CR(fn.valid,fn(S(number))==42) \
+ CR(fn.invalid,throws<invalid_argument>([]{(void)fn(S(abc));})) \
+ CR(fn.overflow,throws<out_of_range>([]{(void)fn(S(6000,'9'));}))
+ PARSE(stoi)
+ PARSE(stol)
+ PARSE(stoll)
+ PARSE(stoul)
+ PARSE(stoull)
+ PARSE(stof)
+ PARSE(stod)
+ PARSE(stold)
+#undef PARSE
+ };
+ RETURNS
+}
+inline constexpr Test text_conversions[]={
+#define STRINGIFY(kind,sample) \
+ CR(to_string.kind,stod(std::to_string(sample))==42) \
+ CR(to_wstring.kind,stod(std::to_wstring(sample))==42)
+ STRINGIFY(int,42)
+ STRINGIFY(unsigned_int,42U)
+ STRINGIFY(long,42L)
+ STRINGIFY(unsigned_long,42UL)
+ STRINGIFY(long_long,42LL)
+ STRINGIFY(unsigned_long_long,42ULL)
+ STRINGIFY(float,42.0f)
+ STRINGIFY(double,42.0)
+ STRINGIFY(long_double,42.0L)
+#undef STRINGIFY
+ CR(literal.string,"a\0b"s.size()==3)
+ CR(literal.wstring,L"a\0b"s.size()==3)
+ CR(literal.u8string,u8"a\0b"s.size()==3)
+ CR(literal.u16string,u"a\0b"s.size()==3)
+ CR(literal.u32string,U"a\0b"s.size()==3)
+ CR(literal.string_view,"a\0b"sv.size()==3)
+ CR(literal.wstring_view,L"a\0b"sv.size()==3)
+ CR(literal.u8string_view,u8"a\0b"sv.size()==3)
+ CR(literal.u16string_view,u"a\0b"sv.size()==3)
+ CR(literal.u32string_view,U"a\0b"sv.size()==3)
+};

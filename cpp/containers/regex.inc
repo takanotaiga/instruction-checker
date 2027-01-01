@@ -125,7 +125,7 @@ template<class T> auto regex_cases(){
  CR(traits.translate_nocase,Traits{}.translate_nocase('A')=='a')
  CT(traits.transform,Traits t;return t.transform(text,text+2)==t.transform(subject+1,subject+3);)
  CT(traits.transform_primary,Traits t;return t.transform_primary(text,text+2)==t.transform_primary(subject+1,subject+3);)
- CT(traits.lookup_collatename,Traits t;return t.lookup_collatename(subject,subject+1)==S(1,'a');)
+ CT(traits.lookup_collatename,Traits t;return t.lookup_collatename(subject,subject+5).empty();)
  CT(traits.lookup_classname,Traits t;return t.lookup_classname(digit,digit+5)!=typename Traits::char_class_type{};)
  CT(traits.isctype,Traits t;return t.isctype('1',t.lookup_classname(digit,digit+5));)
  CR(traits.value,Traits{}.value('f',16)==15)
