@@ -58,6 +58,24 @@ template<class T> bool close(T got, T expected) {
 #define ALG_ROW(op, cond, ...) ALG_ENTRY(ALG_PREFIX #op ".int." #cond, ALG_FIXTURE __VA_ARGS__)
 #define ALG_SKIP(op, cond, ...) {ALG_PREFIX #op ".int." #cond, nullptr},
 
+struct DefaultValue { int value=7; };
+struct Destruction {
+  explicit Destruction(bool* p):flag(p){}
+  ~Destruction(){*flag=true;}
+  bool* flag;
+};
+template<const auto& policy,bool left>
+constexpr auto shift_test() -> bool(*)() {
+  if constexpr(left && requires(int* p){ std::shift_left(policy,p,p,1); }) {
+    return +[](){Row a{1,2,3,4};
+      auto x=std::shift_left(policy,a.begin(),a.end(),2);
+      return x==a.begin()+2&&a[0]==3&&a[1]==4;};
+  } else if constexpr(!left && requires(int* p){ std::shift_right(policy,p,p,1); }) {
+    return +[](){Row a{1,2,3,4};
+      auto x=std::shift_right(policy,a.begin(),a.end(),2);
+      return x==a.begin()+2&&a[2]==1&&a[3]==2;};
+  } else return nullptr;
+}
 inline constexpr Test tests[]={
 #define ALG_PREFIX "std.algorithm."
 #define ALG_CALL(op, ...) std::op(__VA_ARGS__)
@@ -88,19 +106,23 @@ inline constexpr Test tests[]={
 #define ALG_PREFIX "std.execution.seq."
 #define ALG_POLICY seq
 #include "algorithms/matrix.inc"
+#include "algorithms/policy.inc"
 #undef ALG_PREFIX
 #undef ALG_POLICY
 #define ALG_PREFIX "std.execution.par."
 #define ALG_POLICY par
 #include "algorithms/matrix.inc"
+#include "algorithms/policy.inc"
 #undef ALG_PREFIX
 #undef ALG_POLICY
 #define ALG_PREFIX "std.execution.par_unseq."
 #define ALG_POLICY par_unseq
 #include "algorithms/matrix.inc"
+#include "algorithms/policy.inc"
 #undef ALG_PREFIX
 #undef ALG_POLICY
 #if !defined(__cpp_lib_execution) || __cpp_lib_execution < 201902L
+#define ALG_UNSEQ_MISSING
 #undef ALG_SHARED
 #undef ALG_CLASSIC
 #define ALG_SHARED ALG_SKIP
@@ -109,8 +131,10 @@ inline constexpr Test tests[]={
 #define ALG_PREFIX "std.execution.unseq."
 #define ALG_POLICY unseq
 #include "algorithms/matrix.inc"
+#include "algorithms/policy.inc"
 #undef ALG_PREFIX
 #undef ALG_POLICY
+#undef ALG_UNSEQ_MISSING
 #undef ALG_CALL
 #undef ALG_SHARED
 #undef ALG_CLASSIC

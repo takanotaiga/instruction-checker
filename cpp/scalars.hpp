@@ -1,6 +1,7 @@
 #pragma once
 #include <cmath>
 #include <compare>
+#include <concepts>
 #include <coroutine>
 #include <cstddef>
 #include <cstdint>
@@ -74,9 +75,15 @@ template <class T> inline constexpr Probe common[] = {
   IC_EXPECT(logical_or.both_false, !(IC_V(0) || IC_V(0)))
   IC_EXPECT(logical_or.true_rhs, IC_V(0) || IC_V(1))
   IC_PROBE(logical_or.short_circuit, bool touched = false; bool result = IC_V(1) || (touched = true); return !touched && result;)
+  IC_PROBE(logical_and.evaluate_rhs, int n=0;bool result=IC_V(1)&&++n;return result && n==1;)
+  IC_PROBE(logical_or.evaluate_rhs, int n=0;bool result=IC_V(0)||++n;return result && n==1;)
+  IC_PROBE(conditional.skip_false, int n=0;int result=IC_V(1)?7:++n;return result==7 && n==0;)
+  IC_PROBE(conditional.skip_true, int n=0;int result=IC_V(0)?++n:7;return result==7 && n==0;)
   IC_PROBE(conditional.true, T a=IC_V(1), b=IC_V(0);return &(IC_V(1) ? a : b)==&a;)
   IC_PROBE(conditional.false, T a=IC_V(1), b=IC_V(0);return &(IC_V(0) ? a : b)==&b;)
   IC_PROBE(comma.sequence, T a=IC_V(0); T &result = (a=IC_V(1),a);return a==1 && &result==&a;)
+  IC_EXPECT(functional_cast.one, T(read<int>(1))==1)
+  IC_EXPECT(c_style_cast.one, (T)read<int>(1)==1)
   IC_EXPECT(cast_bool.zero, !static_cast<bool>(IC_V(0)))
   IC_EXPECT(cast_bool.nonzero, static_cast<bool>(IC_V(1)))
   IC_EXPECT(unary_plus.promoted, +IC_V(1)==1 && (std::is_same_v<decltype(+IC_V(1)),decltype(T{}+0)>))
@@ -334,7 +341,14 @@ template<class T> inline constexpr Probe pointers[] = {
 // Standard arithmetic conversions. The caller supplies the expected common
 // type as an independent oracle, including promotions of 8/16-bit integers.
 // clang-format off
+#define IC_MIXED_UPDATE(id, initial, op, rhs, expected) \
+  IC_PROBE(id, L value=read<L>(initial);L &ref=(value op read<R>(rhs));return &ref==&value && value==L(expected);)
 template<class L, class R, class C> inline constexpr Probe mixed[] = {
+  IC_MIXED_UPDATE(assign.normal,0,=,5,5)
+  IC_MIXED_UPDATE(add_assign.normal,23,+=,5,28)
+  IC_MIXED_UPDATE(sub_assign.normal,23,-=,5,18)
+  IC_MIXED_UPDATE(mul_assign.normal,23,*=,5,115)
+  IC_MIXED_UPDATE(div_assign.exact,25,/=,5,5)
 #define IC_MIX(id, op, x, y, result) IC_EXPECT(id, (std::is_same_v<decltype(L{} op R{}), C>) && (read<L>(x) op read<R>(y))==C(result))
   IC_MIX(add.normal,+,23,5,28)
   IC_MIX(sub.normal,-,23,5,18)
@@ -353,6 +367,15 @@ template<class L, class R, class C> inline constexpr Probe mixed[] = {
 
 // clang-format off
 template<class L, class R, class C> inline constexpr Probe mixed_integral[] = {
+  IC_MIXED_UPDATE(mod_assign.normal,23,%=,5,3)
+  IC_MIXED_UPDATE(and_assign.normal,0x53,&=,0x36,0x12)
+  IC_MIXED_UPDATE(or_assign.normal,0x53,|=,0x36,0x77)
+  IC_MIXED_UPDATE(xor_assign.normal,0x53,^=,0x36,0x65)
+  IC_MIXED_UPDATE(shift_left_assign.normal,5,<<=,2,20)
+  IC_MIXED_UPDATE(shift_right_assign.normal,23,>>=,2,5)
+  IC_EXPECT(shift_left.normal,(read<L>(5)<<read<R>(2))==20)
+  IC_EXPECT(shift_right.normal,(read<L>(23)>>read<R>(2))==5)
+#undef IC_MIXED_UPDATE
   IC_EXPECT(mod.normal, (read<L>(23)%read<R>(5))==C(3))
   IC_EXPECT(bit_and.normal, (read<L>(0x53)&read<R>(0x36))==C(0x12))
   IC_EXPECT(bit_or.normal, (read<L>(0x53)|read<R>(0x36))==C(0x77))
@@ -376,10 +399,52 @@ template<class S,class U,class C> inline constexpr Probe mixed_sign[] = {
 #pragma GCC diagnostic pop
 #endif
 
+// A conversion row is emitted for every source spelling and every fundamental
+// arithmetic target. Seven is exactly representable by every non-bool target.
+template <class From, class To> bool cast_positive() {
+  constexpr int expected = std::is_same_v<From, bool> || std::is_same_v<To, bool> ? 1 : 7;
+  return static_cast<To>(read<From>(7)) == expected;
+}
+
+// clang-format off
+template<class T> inline constexpr Probe conversions[] = {
+#define IC_CONVERT(target, label) {"static_cast." #label ".positive", cast_positive<T,target>},
+  IC_CONVERT(bool,bool)
+  IC_CONVERT(char,char)
+  IC_CONVERT(signed char,signed_char)
+  IC_CONVERT(unsigned char,unsigned_char)
+  IC_CONVERT(wchar_t,wchar_t)
+  IC_CONVERT(char8_t,char8_t)
+  IC_CONVERT(char16_t,char16_t)
+  IC_CONVERT(char32_t,char32_t)
+  IC_CONVERT(short,short)
+  IC_CONVERT(unsigned short,unsigned_short)
+  IC_CONVERT(int,int)
+  IC_CONVERT(unsigned,unsigned)
+  IC_CONVERT(long,long)
+  IC_CONVERT(unsigned long,unsigned_long)
+  IC_CONVERT(long long,long_long)
+  IC_CONVERT(unsigned long long,unsigned_long_long)
+  IC_CONVERT(float,float)
+  IC_CONVERT(double,double)
+  IC_CONVERT(long double,long_double)
+#undef IC_CONVERT
+};
+// clang-format on
+
 struct Member {
   int value;
   int plus(int n) const { return value + n; }
 };
+struct Child : Member {};
+enum class Code : unsigned { low = 1, high = 3 };
+enum Rank { first = 1, second = 2 };
+inline int increment(int n) noexcept { return n + 1; }
+template <class... T> int fold_left(T... n) { return (... - n); }
+template <class... T> int fold_right(T... n) { return (n - ...); }
+template <class T> constexpr bool supports_add = requires(T x) { x + x; };
+template <class T> constexpr bool has_value_type = requires { typename T::value_type; };
+
 struct Base {
   virtual ~Base() = default;
 };
@@ -410,6 +475,42 @@ template <class... Args> std::size_t pack_size(Args... args) { return sizeof...(
 
 // clang-format off
 inline constexpr Probe other[] = {
+  IC_PROBE(conversion.lvalue_to_rvalue,int x=read<int>(7);int &r=x;int y=r;x=8;return y==7;)
+  IC_PROBE(conversion.array_to_pointer,int x[2]={7,8};int *p=x;return p==&x[0] && p[1]==8;)
+  IC_PROBE(conversion.function_to_pointer,int (*p)(int) noexcept=increment;return p(read<int>(7))==8;)
+  IC_PROBE(conversion.temporary_materialization,const Member& r=Member{read<int>(7)};return r.value==7;)
+  IC_PROBE(conversion.qualification,int n=7;const int* ptr=read<int*>(&n);return ptr==&n;)
+  IC_PROBE(conversion.integral_promotion,int x=read<unsigned char>(255);return x==255;)
+  IC_PROBE(conversion.floating_promotion,double x=read<float>(0.5f);return x==0.5;)
+  IC_PROBE(conversion.integral,unsigned char n=read<int>(257);return n==1;)
+  IC_PROBE(conversion.floating,float x=read<double>(0.5);return x==0.5f;)
+  IC_PROBE(conversion.floating_integral,int x=read<float>(-2.5f);return x==-2;)
+  IC_PROBE(conversion.derived_pointer,Child x{};Member *p=read<Child*>(&x);return p==&x;)
+  IC_PROBE(conversion.member_pointer,Child x{{7}};int Child::*p=&Member::value;return x.*p==7;)
+  IC_PROBE(conversion.function_noexcept,int (*p)(int)=increment;return p(read<int>(2))==3;)
+  IC_PROBE(conversion.boolean,int n=0;bool present=read<int*>(&n);return present;)
+  IC_PROBE(member_pointer.equal_null,int Member::*p=nullptr;return p==nullptr;)
+  IC_PROBE(member_pointer.not_equal_null,int Member::*p=&Member::value;return p!=nullptr;)
+  IC_PROBE(member_pointer.bool_conversion,int Member::*p=&Member::value;return bool(p);)
+  IC_PROBE(member_pointer.write,Member x{};int Member::*p=&Member::value;x.*p=read<int>(7);return x.value==7;)
+  IC_PROBE(member_function_pointer.equal_null,int (Member::*p)(int)const=nullptr;return p==nullptr;)
+  IC_PROBE(member_function_pointer.conversion,Child x{{7}};int (Child::*p)(int)const=&Member::plus;return (x.*p)(3)==10;)
+  IC_EXPECT(nullptr.equal,nullptr==read<int*>(nullptr))
+  IC_EXPECT(enum_class.spaceship,(read<Code>(Code::low)<=>read<Code>(Code::high))<0)
+  IC_EXPECT(enum_class.static_cast,static_cast<unsigned>(read<Code>(Code::high))==3)
+  IC_EXPECT(enum.promotion,+read<Rank>(first)==1)
+  IC_EXPECT(enum.add,read<Rank>(first)+read<Rank>(second)==3)
+  IC_EXPECT(enum.bit_or,(read<Rank>(first)|read<Rank>(second))==3)
+  IC_EXPECT(fold.left,fold_left(read<int>(10),3,2)==5)
+  IC_EXPECT(fold.right,fold_right(read<int>(10),3,2)==9)
+  IC_EXPECT(requires.simple,supports_add<int>)
+  IC_EXPECT(requires.invalid,!supports_add<Member>)
+  IC_EXPECT(requires.type,has_value_type<std::vector<int>>)
+  IC_EXPECT(requires.compound,requires(int n){ { n+1 } noexcept -> std::same_as<int>; })
+  IC_EXPECT(requires.nested,requires { requires sizeof(char)==1; })
+  IC_EXPECT(noexcept.may_throw,!noexcept(read<int>(1)))
+  IC_PROBE(destruction.explicit,int n=0;alignas(Lifetime) std::byte raw[sizeof(Lifetime)];auto p=::new(raw) Lifetime{&n};p->~Lifetime();return n==1;)
+  IC_PROBE(lambda.capture,int x=read<int>(7);auto f=[x]{return x;};++x;return f()==7;)
   IC_PROBE(dot.field,Member x{read<int>(7)};return x.value==7;)
   IC_PROBE(arrow.field,Member x{7};Member *p=read<Member*>(&x);return p->value==7;)
   IC_PROBE(dot_star.field,Member x{read<int>(7)};auto m=&Member::value;return x.*m==7;)
@@ -456,7 +557,9 @@ template <class T> constexpr std::span<const Probe> negatives() {
     return {};
 }
 
-#define IC_BASE(T, label) {"types." #label ".", common<T>}, {"types." #label ".pointer.", pointers<T>},
+#define IC_BASE(T, label)                                                                              \
+  {"types." #label ".", common<T>}, {"types." #label ".", conversions<T>},                             \
+      {"types." #label ".pointer.", pointers<T>},
 #define IC_NUMBER(T, label)                                                                            \
   IC_BASE(T, label){"types." #label ".", numeric<T>}, {"types." #label ".", negatives<T>()},
 #define IC_INT(T, label)                                                                               \
@@ -529,6 +632,8 @@ inline constexpr Group groups[] = {
   IC_PAIR(float,int,float)
   IC_PAIR(double,int,double)
   IC_PAIR(float,double,double)
+  IC_PAIR(double,int64_t,double)
+  IC_PAIR(float,uint32_t,float)
   {"types.core.",other},
 };
 // clang-format on

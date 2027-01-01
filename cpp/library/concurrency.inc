@@ -371,3 +371,41 @@ IC_SEMAPHORE(binary_semaphore,binary_semaphore)
 IC_SEMAPHORE(counting_semaphore,counting_semaphore<3>)
 #undef IC_SEMAPHORE
 PROBE(counting_semaphore.release.multiple,counting_semaphore<3> s(0);s.release(3);s.acquire();s.acquire();s.acquire();return !s.try_acquire();)
+
+// Some C++20 libraries provide the member APIs but lack the corresponding
+// atomic_flag free functions. Detect each expression via dependent ADL.
+#define IC_FLAG_FREE(id, expression, check)                                   \
+  {"std." #id, []<typename F>(F *) constexpr -> bool (*)() {                   \
+     if constexpr (requires(F &flag) { expression; }) {                       \
+       return +[]() -> bool { F flag{}; return (check); };                    \
+     } else {                                                                 \
+       return nullptr;                                                        \
+     }                                                                        \
+   }(static_cast<atomic_flag *>(nullptr))},
+IC_FLAG_FREE(atomic_flag_test,atomic_flag_test(&flag),!atomic_flag_test(&flag))
+IC_FLAG_FREE(atomic_flag_test_explicit,atomic_flag_test_explicit(&flag,memory_order_acquire),
+             !atomic_flag_test_explicit(&flag,memory_order_acquire))
+IC_FLAG_FREE(atomic_flag_wait,atomic_flag_wait(&flag,true),(atomic_flag_wait(&flag,true),!flag.test()))
+IC_FLAG_FREE(atomic_flag_wait_explicit,atomic_flag_wait_explicit(&flag,true,memory_order_acquire),
+             (atomic_flag_wait_explicit(&flag,true,memory_order_acquire),!flag.test()))
+IC_FLAG_FREE(atomic_flag_notify_one,atomic_flag_notify_one(&flag),
+             (flag.test_and_set(),atomic_flag_notify_one(&flag),flag.test()))
+IC_FLAG_FREE(atomic_flag_notify_all,atomic_flag_notify_all(&flag),
+             (flag.test_and_set(),atomic_flag_notify_all(&flag),flag.test()))
+#undef IC_FLAG_FREE
+PROBE(atomic_init,atomic<int> x;atomic_init(&x,42);return x.load()==42;)
+PROBE(atomic.pointer.load.consume,int n=42;atomic<int*> p{&n};return *p.load(memory_order_consume)==42;)
+
+// The shared_ptr free functions are deprecated but remain part of C++20.
+#define IC_SHARED_ATOM(id, ...) PROBE(id.shared_ptr,auto p=make_shared<int>(2);auto old=p;auto q=make_shared<int>(3);__VA_ARGS__)
+IC_SHARED_ATOM(atomic_load,return atomic_load(&p)==old;)
+IC_SHARED_ATOM(atomic_load_explicit,return atomic_load_explicit(&p,memory_order_acquire)==old;)
+IC_SHARED_ATOM(atomic_store,atomic_store(&p,q);return p==q;)
+IC_SHARED_ATOM(atomic_store_explicit,atomic_store_explicit(&p,q,memory_order_release);return p==q;)
+IC_SHARED_ATOM(atomic_exchange,return atomic_exchange(&p,q)==old && p==q;)
+IC_SHARED_ATOM(atomic_exchange_explicit,return atomic_exchange_explicit(&p,q,memory_order_acq_rel)==old && p==q;)
+IC_SHARED_ATOM(atomic_compare_exchange_strong,return atomic_compare_exchange_strong(&p,&old,q) && p==q;)
+IC_SHARED_ATOM(atomic_compare_exchange_strong_explicit,return !atomic_compare_exchange_strong_explicit(&p,&q,old,memory_order_acq_rel,memory_order_acquire) && q==old;)
+IC_SHARED_ATOM(atomic_compare_exchange_weak,while(!atomic_compare_exchange_weak(&p,&old,q))if(old!=p)return false;return p==q;)
+IC_SHARED_ATOM(atomic_compare_exchange_weak_explicit,return !atomic_compare_exchange_weak_explicit(&p,&q,old,memory_order_acq_rel,memory_order_acquire) && q==old;)
+#undef IC_SHARED_ATOM

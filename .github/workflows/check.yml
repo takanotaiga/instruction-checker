@@ -43,7 +43,7 @@ jobs:
         id: suite
         run: |
           ./target/release/ic list cpp > cases.txt
-          ./target/release/ic check cpp --csv
+          ./target/release/ic check cpp --csv --jobs 4
       - name: Verify every registered case and publish results
         if: always() && steps.suite.outcome != 'skipped'
         run: python3 scripts/report.py cases.txt ic-cpp.csv >> "$GITHUB_STEP_SUMMARY"

@@ -44,3 +44,18 @@
 #undef ALG_NUMBER
 #undef ALG_SPECIAL
 #undef ALG_SPECIAL_SUFFIX
+
+// The C names with out-parameters or non-floating arguments need individual
+// signatures instead of the scalar-value matrix above.
+ALG_ENTRY("std.cmath.nan.double.empty", return std::isnan(std::nan(""));)
+ALG_ENTRY("std.cmath.nanf.float.empty", return std::isnan(::nanf(""));)
+ALG_ENTRY("std.cmath.nanl.long_double.empty", return std::isnan(::nanl(""));)
+#define MATH_OUT(type,label,suffix) \
+ ALG_ENTRY("std.cmath.frexp" #suffix "." label ".positive", int e=0;return ::frexp##suffix(12,&e)==0.75&&e==4;) \
+ ALG_ENTRY("std.cmath.modf" #suffix "." label ".negative", type i=0;return ::modf##suffix(-1.75,&i)==-0.75&&i==-1;) \
+ ALG_ENTRY("std.cmath.remquo" #suffix "." label ".nearest", int q=0;return ::remquo##suffix(7,4,&q)==-1&&q==2;) \
+ ALG_ENTRY("std.cmath.nextafter" #suffix "." label ".up", return ::nextafter##suffix(1,2)==1+std::numeric_limits<type>::epsilon();) \
+ ALG_ENTRY("std.cmath.nexttoward" #suffix "." label ".up", return ::nexttoward##suffix(1,2.L)==1+std::numeric_limits<type>::epsilon();)
+MATH_OUT(float,"float",f)
+MATH_OUT(long double,"long_double",l)
+#undef MATH_OUT

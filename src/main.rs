@@ -1,6 +1,7 @@
 use clap::{Parser, Subcommand, ValueEnum};
 use std::{
     ffi::{CStr, c_char},
+    io::{self, Write},
     path::PathBuf,
     process::{Command, ExitCode, ExitStatus},
     time::{Duration, Instant},
@@ -28,6 +29,9 @@ enum Action {
         /// Match part of a case name
         #[arg(long)]
         filter: Option<String>,
+        /// Maximum number of simultaneous isolated workers
+        #[arg(short, long, default_value_t=1, value_parser=clap::value_parser!(u16).range(1..=64))]
+        jobs: u16,
         /// Per-case deadline in seconds
         #[arg(long,default_value_t=5,value_parser=clap::value_parser!(u64).range(1..=86400))]
         timeout: u64,
@@ -79,10 +83,10 @@ fn outcome(status: Option<ExitStatus>) -> (&'static str, String) {
     }
 }
 fn run() -> Result<u8, Box<dyn std::error::Error>> {
-    let (language, csv, show, filter, timeout) = match Cli::parse().command {
+    let (language, csv, show, filter, timeout, jobs) = match Cli::parse().command {
         Action::List { language } => {
             for name in (0..).map_while(|i| language.name(i)) {
-                println!("{name}");
+                writeln!(io::stdout().lock(), "{name}")?;
             }
             return Ok(0);
         }
@@ -93,7 +97,15 @@ fn run() -> Result<u8, Box<dyn std::error::Error>> {
             show,
             filter,
             timeout,
-        } => (language, csv, show, filter.unwrap_or_default(), timeout),
+            jobs,
+        } => (
+            language,
+            csv,
+            show,
+            filter.unwrap_or_default(),
+            timeout,
+            jobs,
+        ),
     };
     let id = language.id();
     let cases: Vec<_> = (0..)
@@ -132,7 +144,7 @@ fn run() -> Result<u8, Box<dyn std::error::Error>> {
     }
     let exe = std::env::current_exe()?;
     let (mut passed, mut skipped, mut failed) = (0, 0, 0);
-    for (i, name) in cases {
+    let execute = |i: usize| -> io::Result<_> {
         let start = Instant::now();
         let mut child = Command::new(&exe)
             .args(["worker", id, &i.to_string()])
@@ -144,23 +156,45 @@ fn run() -> Result<u8, Box<dyn std::error::Error>> {
         }
         let elapsed = start.elapsed().as_micros();
         let (label, detail) = outcome(status?);
-        match label {
-            "PASS" => passed += 1,
-            "SKIP" => skipped += 1,
-            _ => failed += 1,
-        }
-        if show {
-            println!(
-                "{name:width$}  {label:7}  {:10.3}  {detail}",
-                elapsed as f64 / 1000.
-            );
-        }
-        if !show && !matches!(label, "PASS" | "SKIP") {
-            eprintln!("{name}  {label}  {detail}");
-        }
-        if let Some(w) = &mut writer {
-            w.write_record([id, name, label, &elapsed.to_string(), &detail, os, arch])?;
-            w.flush()?;
+
+        Ok((label, detail, elapsed))
+    };
+    // Bound concurrent processes and emit each batch in registry order.
+    for batch in cases.chunks(usize::from(jobs)) {
+        let results = if jobs == 1 {
+            vec![execute(batch[0].0)]
+        } else {
+            std::thread::scope(|scope| {
+                let handles: Vec<_> = batch
+                    .iter()
+                    .map(|&(i, _)| scope.spawn(move || execute(i)))
+                    .collect();
+                handles
+                    .into_iter()
+                    .map(|handle| handle.join().expect("worker supervisor panicked"))
+                    .collect()
+            })
+        };
+        for (&(_, name), result) in batch.iter().zip(results) {
+            let (label, detail, elapsed) = result?;
+            match label {
+                "PASS" => passed += 1,
+                "SKIP" => skipped += 1,
+                _ => failed += 1,
+            }
+            if show {
+                println!(
+                    "{name:width$}  {label:7}  {:10.3}  {detail}",
+                    elapsed as f64 / 1000.
+                );
+            }
+            if !show && !matches!(label, "PASS" | "SKIP") {
+                eprintln!("{name}  {label}  {detail}");
+            }
+            if let Some(w) = &mut writer {
+                w.write_record([id, name, label, &elapsed.to_string(), &detail, os, arch])?;
+                w.flush()?;
+            }
         }
     }
     println!("{id} | {passed} passed | {failed} failed | {skipped} skipped");
