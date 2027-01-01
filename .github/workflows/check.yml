@@ -56,3 +56,6 @@ jobs:
       - name: Test CLI
         if: always() && steps.suite.outcome != 'skipped'
         run: cargo +stable test --release --locked
+      - name: Verify single-CPU behavior
+        if: matrix.arch == 'x86_64'
+        run: python3 scripts/check_single_cpu.py

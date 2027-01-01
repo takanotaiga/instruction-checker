@@ -8,13 +8,14 @@ Rust stable（Edition 2024 対応）、Cargo、C++20 対応のコンパイラと
 
 ```sh
 cargo install --path . --locked
-ic check cpp --csv --show
+ic check cpp --csv --show --jobs 4 --batch-size 64
 ```
 
 インストールせずに試す場合は `cargo run --release -- check cpp --csv --show` で実行できます。
 
 | コマンド | 動作 |
 | --- | --- |
+| `ic probes cpp` | ビルド時の C++ 機能判定と不成立の診断を表示 |
 | `ic list cpp` | 登録された全検査の名前を表示 |
 | `ic check cpp -j 4` | 最大 4 プロセスで並列実行し、結果を登録順に表示 |
 | `ic check cpp` | 一覧と集計を表示 |
@@ -31,7 +32,7 @@ ic check cpp --csv --show
 | FAIL | 期待値と不一致、または C++ 例外 |
 | CRASH | シグナルなどによる予期しない終了 |
 | TIMEOUT | 制限時間を超えたため子プロセスを終了 |
-| SKIP | 標準ライブラリ機能または CPU 拡張が利用不可 |
+| SKIP | 現在のビルドまたは実行環境で前提条件が成立しない。理由は detail 列に記録 |
 
 終了コードは 0 が成功（SKIP 混在可）、1 が失敗あり、2 が引数・入出力エラー、対象なし、または全件 SKIP です。
 
@@ -43,11 +44,29 @@ ic check cpp --csv --show
 - 標準ライブラリのコンテナ、アルゴリズム、ranges、数値、文字列、入出力、時刻、メモリ、並行処理など
 - Arm64 は NEON と DotProd、x86_64 は SSE2、AVX、AVX2、FMA、AVX-512F。実行環境が公開する機能を調べ、利用可能な拡張で演算結果を検証します。各アーキテクチャに対応するケースだけが一覧に出ます。
 
+### ユーザー空間の CPU・OS 検査
+
+| フィルター | 主な対象 |
+| --- | --- |
+| `cpu.x86.tsc.` | Linux での CPUID、TSC 周波数、RDTSC と RDTSCP の CPU 移動前後の単調性 |
+| `cpu.x86.` | BMI1、BMI2、LZCNT、POPCNT、MOVBE、CRC32C、フェンス |
+| `cpu.arm64.atomic.` | 排他アクセスと LSE、4 スレッド競合時の旧値と最終値 |
+| `cpu.arm64.flags.` | ADDS・SUBS・ANDS 後の条件選択、分岐、ADC・SBC、NZCV |
+| `cpu.arm64.fp.` | FPCR の丸めモード、整数変換、FPSR の累積と復元 |
+| `simd.neon.` | LD2/3/4・ST2/3/4 のレーン順、非整列、ページ境界、ポストインデックス |
+| `simd.` | 上記に加え、環境に応じて DotProd、FP16、SVE、SSE、AVX、AVX-512 など |
+| `os.` | 時計、ページのマッピングと保護、シグナル、pthread、パイプ、ローカルソケット、epoll・kqueue など |
+
+例として `ic check cpp --filter cpu.arm64.atomic. --csv=atomic.csv --show` で該当行だけを検査できます。CPU、SIMD、OS の検査はバッチ指定時も個別プロセスで実行します。TSC はワーカーの許可済み CPU から最大8個を選び、先頭に戻るまで1巡します。単一 CPU や移動が許可されない環境では移動ケースだけが SKIP になります。周波数は CPUID leaf 0x15 の3値が揃ったときだけ算出します。CPU 機能を公開しているのに命令実行でシグナルを受けた場合は CRASH です。
+
+`ic probes cpp` はバイナリをビルドした環境の検出結果です。ヘッダーが存在しても宣言やリンクに必要なシンボルが欠けている場合があります。実行ポリシー付きアルゴリズムや特殊関数のオーバーロードは別途 C++ の requires 式で確認します。CPU 拡張や OS の制約は実行先で判定します。
+
 ## 網羅性の確認方法
 
 [C++20 作業草案 N4861](https://github.com/cplusplus/draft/tree/n4861/source) の [headers] にある C++ ヘッダー 77 件と C 由来の 21 件を [headers.inc](cpp/library/headers.inc) に列挙しています。ヘッダーの有無、API がコンパイル可能か、実行時の検査に成功したかは別の情報です。
 
 - [演算子検査表](docs/operators.md) に型、演算子分類、検査条件と集計方法をまとめています。例として `types.int64_t.add.normal`、`types.int64_t.add.upper_boundary`、`types.int64_t.add_assign.normal` を個別に出力します。
+- [コンテナ・文字列・正規表現・入出力の検査表](docs/containers.md) に追加したオーバーロードと残る制約をまとめています。
 - [アルゴリズム・数値・時刻の検査表](docs/algorithms.md) に宣言名との照合と環境差をまとめています。
 - `compile_time` の検査は型特性や概念などコンパイル時に決まる値を確認します。C++ は release でも -O0 でコンパイルしますが、定数評価が行われる場合があります。
 - `std.process.` の検査は終了関数やシグナル処理で子プロセスが所定の経路を通ることを確認します。ファイル変更を伴う検査では専用の一時ディレクトリか一時ファイルを使います。
@@ -61,7 +80,7 @@ Rust の [main.rs](src/main.rs) から C ABI で [registry.cpp](cpp/registry.cpp
 ```sh
 cargo test --release --locked
 ic list cpp > cases.txt
-ic check cpp --csv --jobs 4
+ic check cpp --csv --jobs 4 --batch-size 64
 python3 scripts/report.py cases.txt ic-cpp.csv > report.md
 ```
 
@@ -72,3 +91,10 @@ GitHub Actions は `--jobs 4 --batch-size 64` を指定し、macOS arm64、Ubunt
 ```sh
 python3 -c 'import base64,gzip,pathlib; p=pathlib.Path; p("results.csv").write_bytes(gzip.decompress(base64.b64decode(p("results.b64").read_bytes())))'
 ```
+
+
+### Ubuntu での標準ライブラリの差異
+
+Ubuntu 24.04 の GCC 13 環境では、文字列5型で `compare(4, 1, string_view)` が長さ3の文字列に対して範囲外例外を捕捉できず終了します。また、同一キーへのヒント付きノード挿入時に `unordered_map` と `unordered_set` で元のノードが空になります。期待値は [N4861 の文字列比較](https://github.com/cplusplus/draft/blob/n4861/source/strings.tex#L3052-L3073) と [順序なしコンテナの要件](https://github.com/cplusplus/draft/blob/n4861/source/containers.tex#L2705-L2718) に従っています。
+
+CLI はこの7件を CRASH または FAIL として記録し、終了コード 1 を返します。通常の `scripts/report.py` も失敗を返します。CI では `--compare-native` を指定し、同じ環境で [独立した C++ プログラム](scripts/library_control.cpp) をビルドして再現性を検証します。独立プログラムでも同じ不一致が再現された場合のみ警告とし、元の判定と件数を保持します。別のケースの失敗や異なる終了理由は CI の失敗です。したがって CI の成功だけで全検査成功とは判断できません。各ジョブの集計と CSV で確認してください。

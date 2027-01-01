@@ -155,15 +155,24 @@ PROBE(cwchar.wchar_t.wcsrtombs.ascii,mbstate_t st{};const wchar_t* p=L"ab";char 
 PROBE(cwchar.tm.wcsftime.year,tm t{};t.tm_year=124;wchar_t b[8];return std::wcsftime(b,8,L"%Y",&t)==4&&wstring_view(b)==L"2024";)
 PROBE(cwchar.wchar_t.swprintf.integer,wchar_t b[8];return std::swprintf(b,8,L"%d",42)==2&&wstring_view(b)==L"42";)
 PROBE(cwchar.wchar_t.swscanf.integer,int n;return std::swscanf(L"42",L"%d",&n)==1&&n==42;)
-#ifdef IC_CUCHAR
+#ifdef IC_MBRTOC16
 PROBE(cuchar.char16_t.mbrtoc16.ascii,mbstate_t st{};char16_t x;return std::mbrtoc16(&x,"a",1,&st)==1&&x==u'a';)
-PROBE(cuchar.char32_t.mbrtoc32.ascii,mbstate_t st{};char32_t x;return std::mbrtoc32(&x,"a",1,&st)==1&&x==U'a';)
-PROBE(cuchar.char16_t.c16rtomb.ascii,mbstate_t st{};char b[MB_LEN_MAX];return std::c16rtomb(b,u'a',&st)==1&&b[0]=='a';)
-PROBE(cuchar.char32_t.c32rtomb.ascii,mbstate_t st{};char b[MB_LEN_MAX];return std::c32rtomb(b,U'a',&st)==1&&b[0]=='a';)
 #else
 UNSUPPORTED(cuchar.char16_t.mbrtoc16.ascii)
+#endif
+#ifdef IC_MBRTOC32
+PROBE(cuchar.char32_t.mbrtoc32.ascii,mbstate_t st{};char32_t x;return std::mbrtoc32(&x,"a",1,&st)==1&&x==U'a';)
+#else
 UNSUPPORTED(cuchar.char32_t.mbrtoc32.ascii)
+#endif
+#ifdef IC_C16RTOMB
+PROBE(cuchar.char16_t.c16rtomb.ascii,mbstate_t st{};char b[MB_LEN_MAX];return std::c16rtomb(b,u'a',&st)==1&&b[0]=='a';)
+#else
 UNSUPPORTED(cuchar.char16_t.c16rtomb.ascii)
+#endif
+#ifdef IC_C32RTOMB
+PROBE(cuchar.char32_t.c32rtomb.ascii,mbstate_t st{};char b[MB_LEN_MAX];return std::c32rtomb(b,U'a',&st)==1&&b[0]=='a';)
+#else
 UNSUPPORTED(cuchar.char32_t.c32rtomb.ascii)
 #endif
 #define FILE_CASE(op, ...) PROBE(cstdio.FILE.op.normal,CFile f;auto p=f.fp;__VA_ARGS__)
@@ -260,10 +269,13 @@ EXPECT(cstdlib.int.at_quick_exit.registration,std::at_quick_exit(+[]{})==0)
 #else
 UNSUPPORTED(cstdlib.int.at_quick_exit.registration)
 #endif
-#ifdef IC_C8
+#ifdef IC_MBRTOC8
 PROBE(cuchar.char8_t.mbrtoc8.ascii,mbstate_t st{};char8_t x;return std::mbrtoc8(&x,"a",1,&st)==1&&x==u8'a';)
-PROBE(cuchar.char8_t.c8rtomb.ascii,mbstate_t st{};char b[MB_LEN_MAX];return std::c8rtomb(b,u8'a',&st)==1&&b[0]=='a';)
 #else
 UNSUPPORTED(cuchar.char8_t.mbrtoc8.ascii)
+#endif
+#ifdef IC_C8RTOMB
+PROBE(cuchar.char8_t.c8rtomb.ascii,mbstate_t st{};char b[MB_LEN_MAX];return std::c8rtomb(b,u8'a',&st)==1&&b[0]=='a';)
+#else
 UNSUPPORTED(cuchar.char8_t.c8rtomb.ascii)
 #endif

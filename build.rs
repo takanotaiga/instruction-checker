@@ -67,11 +67,6 @@ fn main() {
     }
     probe(
         &mut build,
-        "IC_CUCHAR",
-        "#include <cuchar>\nvoid f(){(void)&std::mbrtoc16;(void)&std::c16rtomb;(void)&std::mbrtoc32;(void)&std::c32rtomb;}",
-    );
-    probe(
-        &mut build,
         "IC_QUICK_EXIT",
         "#include <cstdlib>\nvoid f(){(void)&std::at_quick_exit;(void)&std::quick_exit;}",
     );
@@ -79,11 +74,6 @@ fn main() {
         &mut build,
         "IC_IS_CLOCK",
         "#include <chrono>\nstatic_assert(std::chrono::is_clock_v<std::chrono::system_clock>);",
-    );
-    probe(
-        &mut build,
-        "IC_C8",
-        "#include <cuchar>\nvoid f(){(void)&std::mbrtoc8;(void)&std::c8rtomb;}",
     );
     probe(
         &mut build,
@@ -121,6 +111,15 @@ fn main() {
         ),
     ] {
         probe(&mut build, key, source);
+    }
+    for symbol in [
+        "mbrtoc8", "c8rtomb", "mbrtoc16", "c16rtomb", "mbrtoc32", "c32rtomb",
+    ] {
+        probe(
+            &mut build,
+            &format!("IC_{}", symbol.to_uppercase()),
+            &format!("#include <cuchar>\nvoid f(){{(void)&std::{symbol};}}"),
+        );
     }
     // Some libstdc++ versions declare a constructor but omit its symbol.
     for (suffix, ty) in [("CHAR", "char"), ("WCHAR", "wchar_t")] {

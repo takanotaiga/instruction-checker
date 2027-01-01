@@ -313,6 +313,8 @@ mod tests {
             (10, "FAIL"),
             (11, "FAIL"),
             (12, "SKIP"),
+            (13, "SKIP"),
+            (14, "SKIP"),
             (1, "CRASH"),
         ] {
             assert_eq!(outcome(Some(ExitStatus::from_raw(code << 8))).0, label);

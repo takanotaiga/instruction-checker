@@ -1,2 +1,4 @@
 /target
 /ic-*.csv
+
+__pycache__/

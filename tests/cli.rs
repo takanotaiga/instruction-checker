@@ -129,3 +129,62 @@ fn batches_preserve_per_condition_results() {
     assert!(single.len() >= 4);
     assert_eq!(single, results("64"));
 }
+
+#[test]
+fn compiler_probes_are_inspectable() {
+    let output = Command::new(IC).args(["probes", "cpp"]).output().unwrap();
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    for key in [
+        "IC_POLICY_SEQ",
+        "IC_LINK_TIME_PUT_WCHAR",
+        "IC_MBRTOC8",
+        "IC_SYNCBUF",
+    ] {
+        let line = text
+            .lines()
+            .find(|line| line.split_whitespace().next() == Some(key))
+            .unwrap();
+        assert!(line.ends_with("YES") || line.contains("NO   "));
+    }
+}
+
+#[test]
+fn native_os_and_instruction_cases_are_registered() {
+    let list = Command::new(IC).args(["list", "cpp"]).output().unwrap();
+    assert!(list.status.success());
+    let names = String::from_utf8(list.stdout).unwrap();
+    assert!(
+        names
+            .lines()
+            .any(|n| n == "os.memory.mprotect.none_restore")
+    );
+    let count = |p: &str| names.lines().filter(|n| n.starts_with(p)).count();
+    if cfg!(target_arch = "aarch64") {
+        assert_eq!(count("simd.neon.ld"), 42);
+        assert_eq!(count("simd.neon.st"), 42);
+        assert_eq!(count("cpu.arm64.fp."), 966);
+        assert_eq!(count("cpu.arm64.flags."), 384);
+        assert_eq!(count("cpu.arm64.atomic."), 13);
+    }
+    if cfg!(all(target_arch = "x86_64", target_os = "linux")) {
+        assert_eq!(count("cpu.x86.tsc."), 4);
+        for op in [
+            "bmi1.bextr",
+            "bmi1.tzcnt",
+            "bmi2.shlx",
+            "bmi2.shrx",
+            "bmi2.sarx",
+            "bmi2.pext",
+            "bmi2.pdep",
+            "lzcnt",
+            "popcnt",
+            "movbe.load",
+            "movbe.store",
+        ] {
+            for bits in [32, 64] {
+                assert!(count(&format!("cpu.x86.{op}.u{bits}.")) > 0);
+            }
+        }
+    }
+}
