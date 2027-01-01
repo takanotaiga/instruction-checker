@@ -91,7 +91,12 @@ ISA("sse4.2") static bool crc() {
   return _mm_crc32_u32(0, x) == crc_reference(x);
 }
 ISA("popcnt") static bool popcount() { return _mm_popcnt_u64(uint64_t(seed) << 60) == 2; }
-ISA("bmi") static bool lowest() { return _blsi_u32(seed << 5) == 32; }
+// At -O0 the intrinsic can become a NEG/AND sequence instead of BLSI.
+ISA("bmi") static bool lowest() {
+  unsigned out;
+  asm volatile("blsi %1, %0" : "=r"(out) : "r"(unsigned(seed) << 5) : "cc");
+  return out == 32;
+}
 ISA("bmi2") static bool deposit() { return _pdep_u32(seed, 0x55) == 5; }
 ISA("bmi2") static bool extract() { return _pext_u32(seed << 2, 0x55) == 2; }
 ISA("avx2") static bool saturate() {

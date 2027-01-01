@@ -48,5 +48,7 @@ jobs:
       - name: Verify every registered case and publish results
         if: always() && steps.suite.outcome != 'skipped'
         run: python3 scripts/report.py cases.txt ic-cpp.csv >> "$GITHUB_STEP_SUMMARY"
+      - name: Check CPU instruction emission
+        run: python3 scripts/verify_isa.py
       - name: Test CLI
         run: cargo +stable test --release --locked

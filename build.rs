@@ -7,13 +7,13 @@ use std::{env, fs, path::PathBuf, process::Command};
 fn probe(build: &mut cc::Build, key: &str, source: &str) {
     let path = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join(format!("{key}.cpp"));
     fs::write(&path, source).unwrap();
-    let output = build
-        .get_compiler()
-        .to_command()
-        .arg("-fsyntax-only")
-        .arg(&path)
-        .output()
-        .unwrap();
+    let mut compiler = build.get_compiler().to_command();
+    if key.starts_with("IC_LINK_") {
+        compiler.arg("-o").arg(path.with_extension("probe"));
+    } else {
+        compiler.arg("-fsyntax-only");
+    }
+    let output = compiler.arg(&path).output().unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     let mut report = fs::OpenOptions::new()
         .append(true)
@@ -25,7 +25,12 @@ fn probe(build: &mut cc::Build, key: &str, source: &str) {
     } else {
         let error = stderr
             .lines()
-            .find_map(|s| s.split_once("error: ").map(|(_, e)| e))
+            .find_map(|s| s.split_once("undefined reference to ").map(|(_, e)| e))
+            .or_else(|| {
+                stderr
+                    .lines()
+                    .find_map(|s| s.split_once("error: ").map(|(_, e)| e))
+            })
             .unwrap_or("compiler rejected expression");
         writeln!(report, "{key:<36} NO   {error}").unwrap();
     }
@@ -116,6 +121,16 @@ fn main() {
         ),
     ] {
         probe(&mut build, key, source);
+    }
+    // Some libstdc++ versions declare a constructor but omit its symbol.
+    for (suffix, ty) in [("CHAR", "char"), ("WCHAR", "wchar_t")] {
+        probe(
+            &mut build,
+            &format!("IC_LINK_TIME_PUT_{suffix}"),
+            &format!(
+                "#include <locale>\n#include <string>\nint main(){{std::locale l(std::locale::classic(),new std::time_put_byname<{ty}>(std::string(\"C\")));}}"
+            ),
+        );
     }
     build_alg::configure(&mut build);
     build

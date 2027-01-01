@@ -443,7 +443,19 @@ NAMED_FACET(numpunct)
 NAMED_FACET(collate)
 NAMED_FACET(moneypunct)
 NAMED_FACET(time_get)
-NAMED_FACET(time_put)
+IO(locale.time_put.byname_pointer,locale loc(locale::classic(),new time_put_byname<T>("C"));return &use_facet<time_put<T>>(loc)!=&use_facet<time_put<T>>(locale::classic());)
+#define TIME_PUT_STRING(Char) STREAM_PROBE(Char,locale.time_put.byname_string,locale loc(locale::classic(),new time_put_byname<T>(string("C")));return &use_facet<time_put<T>>(loc)!=&use_facet<time_put<T>>(locale::classic());)
+#ifdef IC_LINK_TIME_PUT_CHAR
+TIME_PUT_STRING(char)
+#else
+UNSUPPORTED(io.char.locale.time_put.byname_string)
+#endif
+#ifdef IC_LINK_TIME_PUT_WCHAR
+TIME_PUT_STRING(wchar_t)
+#else
+UNSUPPORTED(io.wchar_t.locale.time_put.byname_string)
+#endif
+#undef TIME_PUT_STRING
 NAMED_FACET(messages)
 #undef NAMED_FACET
 IO(locale.codecvt.byname_pointer,locale loc(locale::classic(),new codecvt_byname<T,char,mbstate_t>("C"));return use_facet<codecvt<T,char,mbstate_t>>(loc).max_length()>=1;)
