@@ -2,7 +2,7 @@ mod batch;
 use clap::{Parser, Subcommand, ValueEnum};
 use std::{
     ffi::{CStr, c_char},
-    io::{self, Write},
+    io::{self, Read, Write},
     path::PathBuf,
     process::{Command, ExitCode, ExitStatus},
     time::{Duration, Instant},
@@ -100,6 +100,7 @@ fn code_outcome(code: i32) -> (&'static str, String) {
             "SKIP",
             "API unavailable in this build (ic probes cpp)".into(),
         ),
+        14 => ("SKIP", "unavailable runtime prerequisite".into()),
         13 => ("SKIP", "CPU extension not advertised by host OS".into()),
         _ => ("CRASH", format!("exit status: {code}")),
     }
@@ -184,10 +185,14 @@ fn run() -> Result<u8, Box<dyn std::error::Error>> {
     let (mut passed, mut skipped, mut failed) = (0, 0, 0);
     let execute = |i: usize, name: &str| -> io::Result<_> {
         let start = Instant::now();
-        let mut child = Command::new(&exe)
-            .args(["worker", id, &i.to_string()])
-            .stdin(std::process::Stdio::null())
-            .spawn()?;
+        let mut cmd = Command::new(&exe);
+        cmd.args(["worker", id, &i.to_string()])
+            .stdin(std::process::Stdio::null());
+        // Native instruction probes emit at most one short diagnostic record.
+        if name.starts_with("cpu.") || name.starts_with("simd.") {
+            cmd.stderr(std::process::Stdio::piped());
+        }
+        let mut child = cmd.spawn()?;
         let status = child.wait_timeout(Duration::from_secs(timeout));
         if !matches!(status, Ok(Some(_))) {
             let _ = child.kill();
@@ -195,13 +200,23 @@ fn run() -> Result<u8, Box<dyn std::error::Error>> {
         }
         let elapsed = start.elapsed().as_micros();
         let status = status?;
-        let (label, detail) =
+        let (label, mut detail) =
             if name.starts_with("std.process.") && status.is_some_and(|s| s.code() == Some(73)) {
                 ("PASS", String::new())
             } else {
                 outcome(status)
             };
 
+        if let Some(mut stream) = child.stderr.take() {
+            let mut msg = String::new();
+            stream.read_to_string(&mut msg)?;
+            if !msg.trim().is_empty() {
+                if !detail.is_empty() {
+                    detail.push_str(" | ");
+                }
+                detail.push_str(&msg.trim().replace(['\n', '\r'], " "));
+            }
+        }
         Ok((label, detail, elapsed))
     };
     // Only contiguous registry IDs can be passed as a range to a child.

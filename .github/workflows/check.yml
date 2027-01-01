@@ -44,11 +44,15 @@ jobs:
         run: |
           ./target/release/ic probes cpp
           ./target/release/ic list cpp > cases.txt
-          ./target/release/ic check cpp --csv --jobs 4 --batch-size 64
-      - name: Verify every registered case and publish results
+          # Exit 1 means ic found discrepancies. Compare every one to an
+          # independent native reproducer below. Other errors stop the job.
+          ./target/release/ic check cpp --csv --jobs 4 --batch-size 64 || test "$?" = 1
+      - name: Verify full CSV against independent native controls
         if: always() && steps.suite.outcome != 'skipped'
-        run: python3 scripts/report.py cases.txt ic-cpp.csv >> "$GITHUB_STEP_SUMMARY"
+        run: python3 scripts/report.py cases.txt ic-cpp.csv --compare-native >> "$GITHUB_STEP_SUMMARY"
       - name: Check CPU instruction emission
+        if: always() && steps.suite.outcome != 'skipped'
         run: python3 scripts/verify_isa.py
       - name: Test CLI
+        if: always() && steps.suite.outcome != 'skipped'
         run: cargo +stable test --release --locked

@@ -1,7 +1,17 @@
 #include "registry.hpp"
 #include "simd.hpp"
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <barrier>
+#include <bit>
+#include <limits>
+#include <thread>
+#include <vector>
 #include <cerrno>
 #include <cmath>
+#include <chrono>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -20,6 +30,7 @@
 #include <unistd.h>
 #ifdef __linux__
 #include <sys/epoll.h>
+#include <sys/prctl.h>
 #include <sys/eventfd.h>
 #include <sys/timerfd.h>
 #elif defined(__APPLE__)
@@ -166,7 +177,32 @@ ISA("arch=armv8.2-a+sve") static bool sve_add() {
        return 13;                                                                                  \
      return fn() ? 0 : 10;                                                                         \
    }}
+#if defined(__linux__) && defined(__x86_64__)
+#include "x86_time.hpp"
+#endif
+#ifdef __x86_64__
+#include "x86_bits.hpp"
+#elif defined(__aarch64__)
+#include "arm_atomic.hpp"
+#include "arm_layout.hpp"
+#include "arm_flags.hpp"
+#include "arm_fp.hpp"
+#endif
 const Entry tests[] = {
+#ifdef __x86_64__
+#include "x86_bits.inc"
+#elif defined(__aarch64__)
+#include "arm_atomic.inc"
+#include "arm_layout.inc"
+#include "arm_flags.inc"
+#include "arm_fp.inc"
+#endif
+#if defined(__linux__) && defined(__x86_64__)
+    {"cpu.x86.tsc.cpuid",tsc::capabilities},
+    {"cpu.x86.tsc.frequency",tsc::frequency},
+    {"cpu.x86.tsc.rdtsc.migrate",tsc::migrate<false>},
+    {"cpu.x86.tsc.rdtscp.migrate",tsc::migrate<true>},
+#endif
 #ifdef __x86_64__
 #define X86(id, cap, fn) EXT(id, __builtin_cpu_supports(cap), fn)
     RUN(cpu.x86.cpuid.vendor,

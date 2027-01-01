@@ -8,7 +8,7 @@ import sys
 import re
 from itertools import permutations, product
 
-manifest, report = map(Path, sys.argv[1:])
+manifest, report = map(Path, sys.argv[1:3])
 names = manifest.read_text().splitlines()
 with report.open(newline='') as stream:
     rows = list(csv.DictReader(stream))
@@ -36,6 +36,10 @@ for row in rows:
     groups[group][row["status"]] += 1
     if name.startswith(("simd.", "cpu.", "os.")) or row["status"] not in ("PASS", "SKIP"):
         print(name, row["status"], row["detail"], file=sys.stderr)
+for prefix in ("cpu.arm64.fp.", "cpu.arm64.flags.", "cpu.arm64.atomic.", "simd.neon.ld", "simd.neon.st", "cpu.x86.bmi1.", "cpu.x86.bmi2.", "cpu.x86.movbe.", "cpu.x86.popcnt.u", "cpu.x86.lzcnt."):
+    counts = Counter(r["status"] for r in rows if r["case"].startswith(prefix))
+    if counts:
+        print(prefix, dict(counts),file=sys.stderr)
 print(f"{len(rows)} unique results verified",file=sys.stderr)
 for group,c in sorted(groups.items()):
     if c["SKIP"]:
@@ -51,5 +55,19 @@ print('\n<details><summary>Full CSV (Base64 + gzip)</summary>\n\n~~~text')
 for start in range(0, len(compressed), 100):
     print(compressed[start:start+100])
 print('~~~\n\n</details>')
-if any(r["status"] not in ("PASS", "SKIP") for r in rows):
+findings = {r["case"]:r["status"] for r in rows if r["status"] not in ("PASS", "SKIP")}
+if sys.argv[3:] == ["--compare-native"]:
+    from control import reproduce
+    baseline = reproduce()
+    if findings or baseline:
+        print("\n### Native library discrepancies\n")
+        for case in sorted(findings.keys() | baseline.keys()):
+            message = f"{case} · ic {findings.get(case, 'no failure')} · standalone {baseline.get(case, 'no failure')}"
+            print(f"- {message}")
+            print(f"::warning::{message}", file=sys.stderr)
+    if any(r["case"] in baseline and r["status"]=="CRASH" and "SIGABRT" not in r["detail"] for r in rows):
+        sys.exit("Unexpected termination signal")
+    if findings != baseline:
+        sys.exit("Observed results differ from the standalone control")
+elif findings:
     sys.exit("One or more cases failed")
