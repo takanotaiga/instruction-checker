@@ -75,6 +75,7 @@
 #include <format>
 #endif
 #include "simd.hpp"
+#include "scalars.hpp"
 using namespace std;
 using namespace std::chrono;
 namespace {
@@ -107,6 +108,7 @@ struct Case {
 #define SKIP(name) {#name, []() -> unsigned char { return 12; }},
 const Case cases[] = {
 #include "simd.inc"
+#include "scalars.inc"
 #include "extra.inc"
     CHECK(language.concepts, []() -> bool { return twice(7) == 14; }),
     CHECK(language.consteval_constinit, []() -> bool { return initial == 9; }),
