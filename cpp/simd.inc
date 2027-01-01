@@ -1,6 +1,6 @@
 #define SIMD_CASE(feature, available)                                          \
   {"simd." #feature, []() -> unsigned char {                                   \
-     if (!(available)) return 12;                                              \
+     if (!(available)) return 13;                                              \
      return ic_simd::feature() ? 0 : 10;                                       \
    }},
 #if defined(__x86_64__)

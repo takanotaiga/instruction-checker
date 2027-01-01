@@ -314,29 +314,175 @@ IO(locale.codecvt.in,mbstate_t st{};char src[]="abc";const char* next=nullptr;T 
 IO(locale.codecvt.out,mbstate_t st{};const T* next=nullptr;char out[4]{},*end=nullptr;auto rc=use_facet<codecvt<T,char,mbstate_t>>(locale::classic()).out(st,abc,abc+3,next,out,out+3,end);return is_same_v<T,char>?rc==codecvt_base::noconv:rc==codecvt_base::ok&&string(out)=="abc";)
 IO(locale.codecvt.unshift,mbstate_t st{};char out[4]{},*end=nullptr;auto rc=use_facet<codecvt<T,char,mbstate_t>>(locale::classic()).unshift(st,out,out+3,end);return rc==codecvt_base::noconv||rc==codecvt_base::ok;)
 
-#ifdef __cpp_lib_syncbuf
-IO(syncbuf.ctor.default_empty,basic_syncbuf<T> b;return b.get_wrapped()==nullptr;)
-IO(syncbuf.ctor.wrapped,B sink;basic_syncbuf<T> b(&sink);return b.get_wrapped()==&sink;)
-IO(syncbuf.ctor.move,B sink;basic_syncbuf<T> a(&sink);basic_syncbuf<T> b(std::move(a));return b.get_wrapped()==&sink;)
-IO(syncbuf.assign.move,B sink;basic_syncbuf<T> a(&sink),b;b=std::move(a);return b.get_wrapped()==&sink;)
-IO(syncbuf.swap.member,B sink;basic_syncbuf<T> a(&sink),b;a.swap(b);return b.get_wrapped()==&sink;)
-IO(syncbuf.swap.free,B sink;basic_syncbuf<T> a(&sink),b;std::swap(a,b);return b.get_wrapped()==&sink;)
-IO(syncbuf.get_allocator.default_allocator,B sink;basic_syncbuf<T> b(&sink);return b.get_allocator()==allocator<T>{};)
-IO(syncbuf.emit.contents,B sink;basic_syncbuf<T> b(&sink);b.sputn(abc,3);return b.emit()&&sink.str()==abc;)
-IO(syncbuf.set_emit_on_sync.enabled,B sink;basic_syncbuf<T> b(&sink);b.set_emit_on_sync(true);b.sputn(abc,3);b.pubsync();return sink.str()==abc;)
-IO(osyncstream.ctor.streambuf,B sink;basic_osyncstream<T> s(&sink);return s.get_wrapped()==&sink;)
-IO(osyncstream.ctor.stream,Out out;basic_osyncstream<T> s(out);return s.get_wrapped()==out.rdbuf();)
-IO(osyncstream.ctor.move,Out out;basic_osyncstream<T> a(out),b(std::move(a));return b.get_wrapped()==out.rdbuf();)
-IO(osyncstream.assign.move,Out out,other;basic_osyncstream<T> a(out),b(other);b=std::move(a);return b.get_wrapped()==out.rdbuf();)
-IO(osyncstream.emit.contents,Out out;basic_osyncstream<T> s(out);s<<abc;s.emit();return out.str()==abc;)
-IO(osyncstream.rdbuf.wrapped,Out out;basic_osyncstream<T> s(out);return s.rdbuf()->get_wrapped()==out.rdbuf();)
-IO(osyncstream.destructor.flush,Out out;{basic_osyncstream<T> s(out);s<<abc;}return out.str()==abc;)
-IO(manip.emit_on_flush.enabled,Out out;basic_osyncstream<T> s(out);s<<emit_on_flush<<abc<<flush;return out.str()==abc;)
-IO(manip.noemit_on_flush.disabled,Out out;basic_osyncstream<T> s(out);s<<noemit_on_flush<<abc<<flush;return out.str().empty();)
-IO(manip.flush_emit.contents,Out out;basic_osyncstream<T> s(out);s<<abc<<flush_emit;return out.str()==abc;)
+// Deliberately use a different allocator type for the source string. This
+// prevents the ordinary basic_string overload from masking SAlloc overloads.
+#define STREAM_ALLOC(type,cls,mode) \
+ IO(type.ctor.mode,cls s(mode);return s.str().empty();) \
+ IO(type.ctor.mode_allocator,cls s(mode,allocator<T>{});return s.str().empty();) \
+ IO(type.ctor.pmr_string,const pmr::basic_string<T> src(abc);cls s(src);return s.str()==abc;) \
+ IO(type.ctor.pmr_allocator,const pmr::basic_string<T> src(abc);cls s(src,allocator<T>{});return s.str()==abc;) \
+ IO(type.ctor.pmr_mode_allocator,const pmr::basic_string<T> src(abc);cls s(src,mode,allocator<T>{});return s.str()==abc;) \
+ IO(type.str.set_pmr,const pmr::basic_string<T> src(abc);cls s;s.str(src);return s.str()==abc;) \
+ IO(type.str.get_pmr,cls s{S(abc)};pmr::monotonic_buffer_resource r;auto x=s.str(pmr::polymorphic_allocator<T>{&r});return x==abc&&x.get_allocator().resource()==&r;)
+STREAM_ALLOC(istringstream,In,ios::in)
+STREAM_ALLOC(ostringstream,Out,ios::out)
+STREAM_ALLOC(stringstream,Both,ios::in|ios::out)
+STREAM_ALLOC(stringbuf,B,ios::in|ios::out)
+#undef STREAM_ALLOC
+IO(stringbuf.ctor.allocator,B b(allocator<T>{});return b.str().empty();)
+IO(stringbuf.ctor.move_allocator,B src{S(abc)};B dest(std::move(src),allocator<T>{});return dest.str()==abc;)
+IO(istream.ctor.null,basic_istream<T> s(nullptr);return s.bad();)
+IO(ostream.ctor.null,basic_ostream<T> s(nullptr);return s.bad();)
+IO(iostream.ctor.streambuf,B b{S(abc)};basic_iostream<T> s(&b);return s.get()=='a';)
+IO(istream.sentry.eof,In s;typename In::sentry sentry(s);return !sentry&&s.fail();)
+IO(ostream.sentry.failed,Out s;s.setstate(ios::badbit);typename Out::sentry sentry(s);return !sentry;)
+IO(ios.register_callback.copyfmt,Out src,dst;int n=ios_base::xalloc();src.register_callback([](ios_base::event e,ios_base& b,int n){if(e==ios_base::copyfmt_event)b.iword(n)=1;},n);dst.copyfmt(src);return dst.iword(n)==1;)
+IO(ios.register_callback.erase,int n=ios_base::xalloc();bool called=false;{Out s;s.pword(n)=&called;s.register_callback([](ios_base::event e,ios_base& b,int n){if(e==ios_base::erase_event)*static_cast<bool*>(b.pword(n))=true;},n);}return called;)
+IO(ios.clear.null_buffer,basic_ios<T> s(nullptr);s.clear();return s.bad();)
+IO(ios.rdbuf.null,In s;basic_ios<T>& base=s;base.rdbuf(nullptr);return base.bad();)
+IO(ios.copyfmt.self,Out s;s.precision(3);s.copyfmt(s);return s.precision()==3;)
+IO(ios.copyfmt.fill,Out a,b;a.fill(T('*'));b.copyfmt(a);return b.fill()=='*';)
+IO(ios.tie.old_value,Out a,b;In s;s.tie(&a);return s.tie(&b)==&a;)
+IO(istream.extract.invalid_integer,In s{S(abc)};int v=7;s>>v;return s.fail()&&v==0;)
+IO(istream.extract.overflow_signed,In s{S(60,'9')};int v{};s>>v;return s.fail()&&v==numeric_limits<int>::max();)
+IO(istream.extract.underflow_signed,In s{S(1,'-')+S(60,'9')};int v{};s>>v;return s.fail()&&v==numeric_limits<int>::min();)
+IO(istream.extract.bool_invalid,In s{S(1,'2')};bool v=false;s>>v;return s.fail()&&v;)
+IO(istream.extract.width_reset,In s{S(abc)};S v;s.width(1);s>>v;return v==S(1,'a')&&s.width()==0;)
+IO(istream.getline.truncation,In s{S(abc)};T dest[2]{};s.getline(dest,2);return s.fail()&&s.gcount()==1&&dest[0]=='a'&&dest[1]==0;)
+IO(ostream.insert.width_reset,Out s;s.width(3);s<<42;return s.width()==0&&s.str()==S(1,' ')+digits;)
+IO(ostream.insert.empty_streambuf,B b;Out s;s<<&b;return s.fail();)
+IO(istream.extract.null_streambuf,In s{S(abc)};s>>static_cast<basic_streambuf<T>*>(nullptr);return s.fail();)
+IO(ostream.insert.null_streambuf,Out s;s<<static_cast<basic_streambuf<T>*>(nullptr);return s.bad();)
+#define BYTE_STREAM(tag,byte_type) \
+ PROBE(io.char.istream.extract.tag,istringstream s("abc");byte_type b{};s>>b;return b=='a';) \
+ PROBE(io.char.istream.extract.tag.array,istringstream s("abc");byte_type b[4]{};s>>b;return b[0]=='a'&&b[2]=='c'&&b[3]==0;) \
+ PROBE(io.char.ostream.insert.tag,ostringstream s;s<<static_cast<byte_type>('a');return s.str()=="a";) \
+ PROBE(io.char.ostream.insert.tag.array,ostringstream s;const byte_type b[]{'a','b',0};s<<b;return s.str()=="ab";)
+BYTE_STREAM(signed_char,signed char)
+BYTE_STREAM(unsigned_char,unsigned char)
+#undef BYTE_STREAM
+PROBE(io.wchar_t.ostream.insert.char_narrow,wostringstream s;s<<'a';return s.str()==L"a";)
+PROBE(io.wchar_t.ostream.insert.narrow_pointer,wostringstream s;s<<"abc";return s.str()==L"abc";)
+
+// Access the protected halves of the get and put areas in an isolated
+// derived buffer. Pointers always remain inside the owning local array.
+#define BUFFER(id,...) IO(streambuf.id, \
+ struct Buffer final:basic_streambuf<T>{ \
+   using Base=basic_streambuf<T>; \
+   using Base::setg; using Base::setp; using Base::gbump; using Base::pbump; \
+   using Base::eback; using Base::gptr; using Base::egptr; \
+   using Base::pbase; using Base::pptr; using Base::epptr; using Base::swap; \
+ }; T data[3]={'a','b','c'}; Buffer b; __VA_ARGS__)
+BUFFER(setg.read,b.setg(data,data+1,data+3);return b.sgetc()=='b';)
+BUFFER(eback.first,b.setg(data,data+1,data+3);return b.eback()==data;)
+BUFFER(gptr.second,b.setg(data,data+1,data+3);return b.gptr()==data+1;)
+BUFFER(egptr.last,b.setg(data,data+1,data+3);return b.egptr()==data+3;)
+BUFFER(gbump.forward,b.setg(data,data,data+3);b.gbump(2);return b.sgetc()=='c';)
+BUFFER(gbump.backward,b.setg(data,data+2,data+3);b.gbump(-2);return b.sgetc()=='a';)
+BUFFER(setp.write,b.setp(data,data+3);b.sputc('x');return data[0]=='x';)
+BUFFER(pbase.first,b.setp(data,data+3);return b.pbase()==data;)
+BUFFER(pptr.second,b.setp(data,data+3);b.sputc('x');return b.pptr()==data+1;)
+BUFFER(epptr.last,b.setp(data,data+3);return b.epptr()==data+3;)
+BUFFER(pbump.forward,b.setp(data,data+3);b.pbump(2);b.sputc('z');return data[2]=='z';)
+BUFFER(pbump.backward,b.setp(data,data+3);b.pbump(2);b.pbump(-1);b.sputc('z');return data[1]=='z';)
+BUFFER(copy_ctor.pointers,b.setg(data,data+1,data+3);Buffer copy(b);return copy.gptr()==data+1;)
+BUFFER(copy_assign.pointers,b.setg(data,data+1,data+3);Buffer copy;copy=b;return copy.gptr()==data+1;)
+BUFFER(swap.pointers,b.setg(data,data+1,data+3);Buffer other;b.swap(other);return other.gptr()==data+1&&b.gptr()==nullptr;)
+BUFFER(overflow.default_full,b.setp(data,data);return b.sputc('z')==Traits::eof();)
+BUFFER(underflow.default_empty,b.setg(data,data,data);return b.sgetc()==Traits::eof();)
+BUFFER(uflow.default_empty,b.setg(data,data,data);return b.sbumpc()==Traits::eof();)
+BUFFER(pbackfail.default_first,b.setg(data,data,data+3);return b.sungetc()==Traits::eof();)
+BUFFER(showmanyc.default_empty,b.setg(data,data,data);return b.in_avail()==0;)
+BUFFER(xsputn.partial,b.setp(data,data+2);return b.sputn(digits,2)==2&&data[1]=='2';)
+BUFFER(xsgetn.partial,b.setg(data,data,data+2);T dest[3]{};return b.sgetn(dest,3)==2&&dest[1]=='b';)
+#undef BUFFER
+
+// Exercise the numeric facets directly, including those overloads where
+// formatted extraction uses an intermediate long.
+#define GET_NUMBER(kind,ty) \
+ IO(locale.num_get.kind,In s{S(digits)};ios::iostate err{};ty v{}; \
+   use_facet<num_get<T>>(locale::classic()).get(s,{},s,err,v);return !(err&ios::failbit)&&v==42;)
+GET_NUMBER(unsigned_short,unsigned short)
+GET_NUMBER(unsigned_int,unsigned int)
+GET_NUMBER(long,long)
+GET_NUMBER(unsigned_long,unsigned long)
+GET_NUMBER(long_long,long long)
+GET_NUMBER(unsigned_long_long,unsigned long long)
+GET_NUMBER(float,float)
+GET_NUMBER(double,double)
+GET_NUMBER(long_double,long double)
+#undef GET_NUMBER
+IO(locale.num_get.bool,In s{S(1,'1')};ios::iostate err{};bool v=false;use_facet<num_get<T>>(locale::classic()).get(s,{},s,err,v);return !(err&ios::failbit)&&v;)
+IO(locale.num_get.pointer,int x=7;Both s;s<<static_cast<void*>(&x);ios::iostate err{};void* p=nullptr;use_facet<num_get<T>>(locale::classic()).get(s,{},s,err,p);return !(err&ios::failbit)&&p==&x;)
+#define PUT_NUMBER(kind,ty) \
+ IO(locale.num_put.kind,Out s;auto p=use_facet<num_put<T>>(locale::classic()).put(s,s,T(' '),static_cast<ty>(42));return !p.failed()&&s.str()==digits;)
+PUT_NUMBER(long,long)
+PUT_NUMBER(unsigned_long,unsigned long)
+PUT_NUMBER(long_long,long long)
+PUT_NUMBER(unsigned_long_long,unsigned long long)
+PUT_NUMBER(double,double)
+PUT_NUMBER(long_double,long double)
+#undef PUT_NUMBER
+IO(locale.num_put.bool,Out s;use_facet<num_put<T>>(locale::classic()).put(s,s,T(' '),true);return s.str()==S(1,'1');)
+IO(locale.num_put.pointer,int x=7;Both s;use_facet<num_put<T>>(locale::classic()).put(s,s,T(' '),static_cast<const void*>(&x));void* v=nullptr;s>>v;return v==&x;)
+IO(locale.money_get.units,In s{S(digits)};ios::iostate err{};long double v=0;use_facet<money_get<T>>(locale::classic()).get(s,{},false,s,err,v);return !(err&ios::failbit)&&v==42;)
+IO(locale.money_get.string,In s{S(digits)};ios::iostate err{};S v;use_facet<money_get<T>>(locale::classic()).get(s,{},false,s,err,v);return !(err&ios::failbit)&&v==digits;)
+IO(locale.money_put.units,Out s;auto p=use_facet<money_put<T>>(locale::classic()).put(s,false,s,T(' '),42.L);return !p.failed()&&s.str()==digits;)
+IO(locale.money_put.string,Out s;auto p=use_facet<money_put<T>>(locale::classic()).put(s,false,s,T(' '),S(digits));return !p.failed()&&s.str()==digits;)
+IO(locale.time_get.range,In in{S({'2','0','2','4'})};T fmt[]{'%','Y'};tm t{};ios::iostate err{};use_facet<time_get<T>>(locale::classic()).get(in,{},in,err,&t,fmt,fmt+2);return t.tm_year==124;)
+IO(locale.time_put.range,Out s;T fmt[]{'%','Y'};tm t{};t.tm_year=124;use_facet<time_put<T>>(locale::classic()).put(s,s,' ',&t,fmt,fmt+2);return s.str()==S({'2','0','2','4'});)
+IO(locale.time_get.get_date,In s{S({'0','3','/','1','5','/','2','4'})};tm t{};ios::iostate err{};use_facet<time_get<T>>(locale::classic()).get_date(s,{},s,err,&t);return t.tm_mon==2&&t.tm_mday==15;)
+
+// The named C locale is required and does not depend on installed regional
+// locales. The locale object owns each dynamically installed facet.
+#define NAMED_FACET(kind) \
+ IO(locale.kind.byname_pointer,locale loc(locale::classic(),new kind##_byname<T>("C"));return has_facet<kind<T>>(loc) && &use_facet<kind<T>>(loc)!=&use_facet<kind<T>>(locale::classic());) \
+ IO(locale.kind.byname_string,locale loc(locale::classic(),new kind##_byname<T>(string("C")));return has_facet<kind<T>>(loc) && &use_facet<kind<T>>(loc)!=&use_facet<kind<T>>(locale::classic());)
+NAMED_FACET(ctype)
+NAMED_FACET(numpunct)
+NAMED_FACET(collate)
+NAMED_FACET(moneypunct)
+NAMED_FACET(time_get)
+NAMED_FACET(time_put)
+NAMED_FACET(messages)
+#undef NAMED_FACET
+IO(locale.codecvt.byname_pointer,locale loc(locale::classic(),new codecvt_byname<T,char,mbstate_t>("C"));return use_facet<codecvt<T,char,mbstate_t>>(loc).max_length()>=1;)
+IO(locale.codecvt.byname_string,locale loc(locale::classic(),new codecvt_byname<T,char,mbstate_t>(string("C")));return use_facet<codecvt<T,char,mbstate_t>>(loc).max_length()>=1;)
+#define PUNCT_CASE(flag) \
+ IO(locale.moneypunct.flag.decimal_point,struct F:moneypunct<T,flag>{T do_decimal_point() const override{return T('.');}};F f;return f.decimal_point()=='.';) \
+ IO(locale.moneypunct.flag.thousands_sep,struct F:moneypunct<T,flag>{T do_thousands_sep() const override{return T(',');}};F f;return f.thousands_sep()==',';)
+PUNCT_CASE(true)
+PUNCT_CASE(false)
+#undef PUNCT_CASE
+IO(locale.moneypunct.intl.byname_pointer,locale loc(locale::classic(),new moneypunct_byname<T,true>("C"));return use_facet<moneypunct<T,true>>(loc).frac_digits()==0;)
+IO(locale.moneypunct.intl.byname_string,locale loc(locale::classic(),new moneypunct_byname<T,true>(string("C")));return use_facet<moneypunct<T,true>>(loc).frac_digits()==0;)
+
+// Register the same IDs even when the SDK has only a stub syncstream header.
+#ifdef IC_SYNCBUF
+#define SYNC_IO IO
 #else
-UNSUPPORTED(io.syncstream)
+#define SYNC_IO(id,...) UNSUPPORTED(io.char.id) UNSUPPORTED(io.wchar_t.id)
 #endif
+SYNC_IO(syncbuf.ctor.default_empty,basic_syncbuf<T> b;return b.get_wrapped()==nullptr;)
+SYNC_IO(syncbuf.ctor.wrapped,B sink;basic_syncbuf<T> b(&sink);return b.get_wrapped()==&sink;)
+SYNC_IO(syncbuf.ctor.move,B sink;basic_syncbuf<T> a(&sink);basic_syncbuf<T> b(std::move(a));return b.get_wrapped()==&sink;)
+SYNC_IO(syncbuf.assign.move,B sink;basic_syncbuf<T> a(&sink),b;b=std::move(a);return b.get_wrapped()==&sink;)
+SYNC_IO(syncbuf.swap.member,B sink;basic_syncbuf<T> a(&sink),b;a.swap(b);return b.get_wrapped()==&sink;)
+SYNC_IO(syncbuf.swap.free,B sink;basic_syncbuf<T> a(&sink),b;std::swap(a,b);return b.get_wrapped()==&sink;)
+SYNC_IO(syncbuf.get_allocator.default_allocator,B sink;basic_syncbuf<T> b(&sink);return b.get_allocator()==allocator<T>{};)
+SYNC_IO(syncbuf.emit.contents,B sink;basic_syncbuf<T> b(&sink);b.sputn(abc,3);return b.emit()&&sink.str()==abc;)
+SYNC_IO(syncbuf.set_emit_on_sync.enabled,B sink;basic_syncbuf<T> b(&sink);b.set_emit_on_sync(true);b.sputn(abc,3);b.pubsync();return sink.str()==abc;)
+SYNC_IO(osyncstream.ctor.streambuf,B sink;basic_osyncstream<T> s(&sink);return s.get_wrapped()==&sink;)
+SYNC_IO(osyncstream.ctor.stream,Out out;basic_osyncstream<T> s(out);return s.get_wrapped()==out.rdbuf();)
+SYNC_IO(osyncstream.ctor.move,Out out;basic_osyncstream<T> a(out),b(std::move(a));return b.get_wrapped()==out.rdbuf();)
+SYNC_IO(osyncstream.assign.move,Out out,other;basic_osyncstream<T> a(out),b(other);b=std::move(a);return b.get_wrapped()==out.rdbuf();)
+SYNC_IO(osyncstream.emit.contents,Out out;basic_osyncstream<T> s(out);s<<abc;s.emit();return out.str()==abc;)
+SYNC_IO(osyncstream.rdbuf.wrapped,Out out;basic_osyncstream<T> s(out);return s.rdbuf()->get_wrapped()==out.rdbuf();)
+SYNC_IO(osyncstream.destructor.flush,Out out;{basic_osyncstream<T> s(out);s<<abc;}return out.str()==abc;)
+SYNC_IO(manip.emit_on_flush.enabled,Out out;basic_osyncstream<T> s(out);s<<emit_on_flush<<abc<<flush;return out.str()==abc;)
+SYNC_IO(manip.noemit_on_flush.disabled,Out out;basic_osyncstream<T> s(out);s<<noemit_on_flush<<abc<<flush;return out.str().empty();)
+SYNC_IO(manip.flush_emit.contents,Out out;basic_osyncstream<T> s(out);s<<abc<<flush_emit;return out.str()==abc;)
+#undef SYNC_IO
 #ifdef __cpp_lib_format
 EXPECT(format.narrow.decimal,format("{}",42)=="42")
 EXPECT(format.wide.decimal,format(L"{}",42)==L"42")
@@ -407,6 +553,16 @@ PROBE(codecvt_utf8_utf16.in.non_ascii,codecvt_utf8_utf16<char16_t> cv;mbstate_t 
 PROBE(wstring_convert.from_bytes.utf8,wstring_convert<codecvt_utf8<wchar_t>> cv;return cv.from_bytes("あ")==L"あ";)
 PROBE(wstring_convert.to_bytes.utf8,wstring_convert<codecvt_utf8<wchar_t>> cv;return cv.to_bytes(L"あ")=="あ";)
 PROBE(wstring_convert.converted.count,wstring_convert<codecvt_utf8<wchar_t>> cv;cv.from_bytes("abc");return cv.converted()==3;)
+PROBE(wstring_convert.from_bytes.single,wstring_convert<codecvt_utf8<wchar_t>> cv;return cv.from_bytes('a')==L"a";)
+PROBE(wstring_convert.from_bytes.string,wstring_convert<codecvt_utf8<wchar_t>> cv;return cv.from_bytes(string("あ"))==L"あ";)
+PROBE(wstring_convert.from_bytes.range,wstring_convert<codecvt_utf8<wchar_t>> cv;string x("abc");return cv.from_bytes(x.data(),x.data()+2)==L"ab";)
+PROBE(wstring_convert.to_bytes.single,wstring_convert<codecvt_utf8<wchar_t>> cv;return cv.to_bytes(L'a')=="a";)
+PROBE(wstring_convert.to_bytes.string,wstring_convert<codecvt_utf8<wchar_t>> cv;return cv.to_bytes(wstring(L"あ"))=="あ";)
+PROBE(wstring_convert.to_bytes.range,wstring_convert<codecvt_utf8<wchar_t>> cv;wstring x(L"abc");return cv.to_bytes(x.data(),x.data()+2)=="ab";)
+PROBE(wstring_convert.from_bytes.invalid,wstring_convert<codecvt_utf8<wchar_t>> cv;try{(void)cv.from_bytes(char(0xff));}catch(const range_error&){return true;}return false;)
+PROBE(wstring_convert.from_bytes.recover,wstring_convert<codecvt_utf8<wchar_t>> cv("err",L"err");return cv.from_bytes(char(0xff))==L"err";)
+PROBE(wstring_convert.state.initial,wstring_convert<codecvt_utf8<wchar_t>> cv(new codecvt_utf8<wchar_t>,mbstate_t{});auto st=cv.state();return mbsinit(&st)!=0;)
+PROBE(wbuffer_convert.state.initial,stringbuf b;wbuffer_convert<codecvt_utf8<wchar_t>> cv(&b);auto st=cv.state();return mbsinit(&st)!=0;)
 PROBE(wbuffer_convert.rdbuf.underlying,stringbuf b;wbuffer_convert<codecvt_utf8<wchar_t>> cv(&b);return cv.rdbuf()==&b;)
 PROBE(wbuffer_convert.rdbuf.replace,stringbuf a,b;wbuffer_convert<codecvt_utf8<wchar_t>> cv(&a);return cv.rdbuf(&b)==&a;)
 #else

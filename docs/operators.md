@@ -9,7 +9,7 @@
 | 検査群 | 型と条件 | 件数 |
 | --- | --- | ---: |
 | `common` | 全49型。代入、比較、論理と短絡、条件演算子、カンマ、キャスト、型情報等 | 49 × 45 |
-| `conversions` | 全49型から基本算術19型への明示的変換。正の値を使用 | 49 × 19 |
+| `conversions` | 全49型名から全49型名への明示的変換。正の値を使用 | 49 × 49 |
 | `pointers` | 全49型へのポインタ。配列内の演算、比較、要素参照、割り当て等 | 49 × 34 |
 | `numeric` | bool 以外の48型。四則演算、複合代入、前置・後置、極値比較等 | 48 × 23 |
 | `signed_values` | 符号付き整数と浮動小数点。負数の演算 | (S + 3) × 10 |
@@ -18,16 +18,23 @@
 | `unsigned_integral` | 最大値・ゼロをまたぐ演算等 | (45 − S) × 13 |
 | `floating` | float、double、long double。小数、丸め、非正規化数、負のゼロ、無限大、NaN | 3 × 27 |
 | `boolean` | bool の整数昇格と代入時の変換 | 22 |
-| `mixed` | 11組を両方向。共通型、四則演算、比較、代入等 | 22 × 16 |
-| `mixed_integral` | 整数6組を両方向。シフト、ビット、剰余と複合代入 | 12 × 12 |
-| `mixed_sign` | 左辺に負数、右辺に符号なし整数 | 6 × 8 |
+| 混合型の共通検査 | 異なる型名の順序付き組。算術、比較、論理、代入、条件、カンマ | 49 × 48 × 19 |
+| 混合整数の追加検査 | 剰余、ビット、シフトとその複合代入 | 46 × 45 × 12 |
+| 混合整数の負数検査 | 左辺に負数、右辺に bool 以外の符号なし整数 | N × 8 |
+| 混合型の三方比較 | `a <=> b` が型検査を通る順序付き組 | W |
 | `other` | 標準変換、メンバポインタ、列挙型、動的キャスト、例外、コルーチン等 | 60 |
 
-S は整数45型のうち `std::is_signed_v<T>` が真の型名数。合計は **8,668 + 9 × S** 件。char と wchar_t の符号は実装に依存する。
+S は整数45型のうち `std::is_signed_v<T>` が真の型名数。N は負数検査の組数、W は三方比較可能な組数。合計は **79,122 + 9 × S + 8 × N + W** 件。char と wchar_t の符号は実装に依存する。
 
 - 基本算術19型は bool、char、signed char、unsigned char、wchar_t、char8_t、char16_t、char32_t、short、int、long、long long と各 unsigned 版、float、double、long double。
 - 残る30型は 8/16/32/64 ビットの固定幅・least・fast の各符号あり／なし、intmax_t、uintmax_t、size_t、ptrdiff_t、intptr_t、uintptr_t。
-- 混合整数6組は各固定幅の符号ありと同じ幅の符号なしの組、int64_t と uint32_t、int32_t と uint64_t。残る5組は float と int、double と int、float と double、double と int64_t、float と uint32_t。
+
+## 混合型の組み合わせ
+
+[types.inc](../cpp/scalar/types.inc) にある49型名の異なる順序付きペアを全2,352通り検査する。同名同士は単独型の表で検査する。例えば `types.int64_t.uint32_t.add.normal` と `types.uint32_t.int64_t.add.normal` は個別の結果になる。least、fast、最大幅、サイズ、ポインタ関連の型別名も含む。同じ基本型を指す別名では同じテンプレートの実体を共有する。
+
+- [pairs.inc](../cpp/scalar/pairs.inc) が型の組ごとに演算子を選ぶ。浮動小数点を含む剰余・ビット・シフト演算や、暗黙の縮小変換などで不適格となる三方比較は登録しない。C++20 で有効な比較式がコンパイラ側の不備で拒否される場合まで検出する仕組みではない。
+- 通常の算術演算には主に6と2、bool には true を使う。演算結果と型を比較し、複合代入では返された参照と代入後の値も確認する。負数の追加検査は符号付き左辺の −1 と符号なし右辺の2または最大値を使う。全組の値域・丸め境界・例外状態を列挙したものではない。
 
 ## 規格の節と検査名
 
@@ -55,15 +62,28 @@ S は整数45型のうち `std::is_signed_v<T>` が真の型名数。合計は *
 
 ```sh
 ic list cpp | grep '^types\.' > operators.txt
-ic check cpp --filter types. --csv=operators.csv
+ic check cpp --jobs 4 --batch-size 64 --filter types. --csv=operators.csv
 python3 - <<'PY'
 import csv
 from pathlib import Path
 names = Path("operators.txt").read_text().splitlines()
 assert len(names) == len(set(names))
 signed = sum(n.endswith(".shift_right.sign_extend") for n in names)
-assert len(names) == 8668 + 9 * signed
-assert sum(".static_cast." in n and n.endswith(".positive") for n in names) == 49 * 19
+from itertools import permutations, product
+import re
+entries = re.findall(r"^IC_(\w+)\((\w+), [^,]+, (\w+)\)$",
+                     Path("cpp/scalar/types.inc").read_text(), re.M)
+all_types = {name for _, _, name in entries}
+mixed = all_types
+integers = {name for _, kind, name in entries if name in mixed and kind != "FLOAT"}
+assert (len(all_types), len(mixed), len(integers)) == (49, 49, 46)
+casts = {f"types.{a}.static_cast.{b}.positive" for a,b in product(all_types, repeat=2)}
+assert casts <= set(names)
+pairs = {(a,b) for n in names for _,a,b,*_ in [n.split(".")] if b in mixed}
+assert pairs == set(permutations(mixed, 2))
+negative = sum(n.endswith(".less.negative_vs_unsigned") for n in names)
+three_way = sum(n.endswith(".spaceship.less") and n.split(".")[2] in mixed for n in names)
+assert len(names) == 79122 + 9 * signed + 8 * negative + three_way
 assert sum(n.startswith("types.core.conversion.") for n in names) == 14
 with open("operators.csv") as f:
     rows = [r for r in csv.DictReader(f) if r["case"].startswith("types.")]

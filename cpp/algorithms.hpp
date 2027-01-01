@@ -58,6 +58,16 @@ template<class T> bool close(T got, T expected) {
 #define ALG_ROW(op, cond, ...) ALG_ENTRY(ALG_PREFIX #op ".int." #cond, ALG_FIXTURE __VA_ARGS__)
 #define ALG_SKIP(op, cond, ...) {ALG_PREFIX #op ".int." #cond, nullptr},
 
+// This private exception is emitted solely by a discarded-overload fallback.
+// Exceptions raised by a supported operation propagate to the worker as errors.
+struct MissingOverload {};
+template<class T> [[noreturn]] T missing_overload() { throw MissingOverload{}; }
+
+template<class T> struct RawPair {
+  std::allocator<T> allocator;
+  T* data=allocator.allocate(2);
+  ~RawPair(){allocator.deallocate(data,2);}
+};
 struct DefaultValue { int value=7; };
 struct Destruction {
   explicit Destruction(bool* p):flag(p){}
@@ -95,49 +105,32 @@ inline constexpr Test tests[]={
 
 #define ALG_SEQ_ONLY(...)
 #define ALG_ORDINARY(...)
-#if defined(__cpp_lib_parallel_algorithm)
-#define ALG_CALL(op, ...) std::op(std::execution::ALG_POLICY, __VA_ARGS__)
-#else
 #undef ALG_SHARED
 #undef ALG_CLASSIC
-#define ALG_SHARED ALG_SKIP
-#define ALG_CLASSIC ALG_SKIP
+#ifdef IC_POLICY_SEQ
+#define IC_HAS_POLICY
 #endif
 #define ALG_PREFIX "std.execution.seq."
 #define ALG_POLICY seq
-#include "algorithms/matrix.inc"
-#include "algorithms/policy.inc"
-#undef ALG_PREFIX
-#undef ALG_POLICY
+#include "algorithms/execute.inc"
+#ifdef IC_POLICY_PAR
+#define IC_HAS_POLICY
+#endif
 #define ALG_PREFIX "std.execution.par."
 #define ALG_POLICY par
-#include "algorithms/matrix.inc"
-#include "algorithms/policy.inc"
-#undef ALG_PREFIX
-#undef ALG_POLICY
+#include "algorithms/execute.inc"
+#ifdef IC_POLICY_PAR_UNSEQ
+#define IC_HAS_POLICY
+#endif
 #define ALG_PREFIX "std.execution.par_unseq."
 #define ALG_POLICY par_unseq
-#include "algorithms/matrix.inc"
-#include "algorithms/policy.inc"
-#undef ALG_PREFIX
-#undef ALG_POLICY
-#if !defined(__cpp_lib_execution) || __cpp_lib_execution < 201902L
-#define ALG_UNSEQ_MISSING
-#undef ALG_SHARED
-#undef ALG_CLASSIC
-#define ALG_SHARED ALG_SKIP
-#define ALG_CLASSIC ALG_SKIP
+#include "algorithms/execute.inc"
+#ifdef IC_POLICY_UNSEQ
+#define IC_HAS_POLICY
 #endif
 #define ALG_PREFIX "std.execution.unseq."
 #define ALG_POLICY unseq
-#include "algorithms/matrix.inc"
-#include "algorithms/policy.inc"
-#undef ALG_PREFIX
-#undef ALG_POLICY
-#undef ALG_UNSEQ_MISSING
-#undef ALG_CALL
-#undef ALG_SHARED
-#undef ALG_CLASSIC
+#include "algorithms/execute.inc"
 #undef ALG_ORDINARY
 #undef ALG_RANGES
 #undef ALG_PAIR
@@ -184,6 +177,6 @@ inline unsigned char run(size_t i){
   if(i>=count())return 2;
   auto fn=detail::tests[i].check;
   if(!fn)return 12;
-  return fn()?0:10;
+  try { return fn()?0:10; } catch (const detail::MissingOverload&) { return 12; }
 }
 } // namespace alg

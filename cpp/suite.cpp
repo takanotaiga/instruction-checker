@@ -428,7 +428,7 @@ SKIP(text.format)
           []() -> bool { return filesystem::path("a/b/../c").lexically_normal() == "a/c"; }),
     CHECK(io.file_status,
           []() -> bool { return filesystem::is_directory(filesystem::current_path()); }),
-#ifdef __cpp_lib_syncbuf
+#ifdef IC_SYNCBUF
     CHECK(io.syncstream,
           []() -> bool {
             ostringstream s;

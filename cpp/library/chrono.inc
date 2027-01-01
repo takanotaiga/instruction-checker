@@ -277,9 +277,9 @@ CHRONO_TEXT(weekday_last,Tuesday[last])
 CHRONO_TEXT(month_day,May/12)
 CHRONO_TEXT(month_day_last,May/last)
 CHRONO_TEXT(month_weekday,May/Tuesday[1])
-#if defined(_LIBCPP_VERSION) && defined(__cpp_lib_format)
+#ifndef IC_MONTH_WEEKDAY_LAST_FORMAT
 DATE_CHECK(month_weekday_last.stream,ostringstream s;s<<(May/Tuesday[last]);return !s.str().empty();)
-// libc++ cannot instantiate this formatter on Apple clang 21.
+// Keep the stream check active when this formatter cannot be instantiated.
 UNSUPPORTED(chrono.month_weekday_last.format)
 #else
 CHRONO_TEXT(month_weekday_last,May/Tuesday[last])
@@ -292,67 +292,138 @@ CHRONO_TEXT(year_month_weekday_last,2024y/May/Tuesday[last])
 CHRONO_TEXT(hh_mm_ss,hh_mm_ss{1h+42min+3s})
 #undef CHRONO_TEXT
 
-// libstdc++ 13 ships the timezone APIs before advertising complete parsing.
-#if __cpp_lib_chrono >= 201907L || (defined(_GLIBCXX_RELEASE) && _GLIBCXX_RELEASE >= 13 && _GLIBCXX_USE_CXX11_ABI)
-#define TZ_CHECK DATE_CHECK
+// Clock conversions, zone data, and text parsing can be supplied separately.
+#ifdef IC_UTC_CLOCK
+#define TIME_API DATE_CHECK
 #else
-#define TZ_CHECK(id,...) UNSUPPORTED(chrono.id)
+#define TIME_API(id,...) UNSUPPORTED(chrono.id)
 #endif
-TZ_CHECK(utc_clock.now,return utc_clock::now().time_since_epoch()>0s;)
-TZ_CHECK(utc_clock.from_sys,return utc_clock::from_sys(sys_seconds{})==utc_seconds{};)
-TZ_CHECK(utc_clock.to_sys,return utc_clock::to_sys(utc_seconds{})==sys_seconds{};)
-TZ_CHECK(tai_clock.now,return tai_clock::now().time_since_epoch()>0s;)
-TZ_CHECK(tai_clock.to_utc,return tai_clock::to_utc(tai_seconds{378691210s})==utc_seconds{};)
-TZ_CHECK(tai_clock.from_utc,return tai_clock::from_utc(utc_seconds{})==tai_seconds{378691210s};)
-TZ_CHECK(gps_clock.now,return gps_clock::now().time_since_epoch()>0s;)
-TZ_CHECK(gps_clock.to_utc,return gps_clock::to_utc(gps_seconds{})==utc_seconds{315964809s};)
-TZ_CHECK(gps_clock.from_utc,return gps_clock::from_utc(utc_seconds{315964809s})==gps_seconds{};)
-TZ_CHECK(clock_cast.utc,return clock_cast<utc_clock>(sys_seconds{})==utc_seconds{};)
-TZ_CHECK(clock_time_conversion.utc,return clock_time_conversion<utc_clock,system_clock>{}(sys_seconds{})==utc_seconds{};)
-TZ_CHECK(get_tzdb.version,return !get_tzdb().version.empty();)
-TZ_CHECK(get_tzdb_list.front,return &get_tzdb_list().front()==&get_tzdb();)
-TZ_CHECK(tzdb_list.begin,auto& db=get_tzdb_list();return db.begin()!=db.end();)
-TZ_CHECK(tzdb_list.cbegin,auto& db=get_tzdb_list();return db.cbegin()!=db.cend();)
-TZ_CHECK(reload_tzdb.version,return !reload_tzdb().version.empty();)
-TZ_CHECK(remote_version.nonempty,return !remote_version().empty();)
-TZ_CHECK(tzdb.locate_zone,return get_tzdb().locate_zone("UTC")!=nullptr;)
-TZ_CHECK(tzdb.current_zone,return get_tzdb().current_zone()!=nullptr;)
-TZ_CHECK(locate_zone.utc,return locate_zone("UTC")!=nullptr;)
-TZ_CHECK(current_zone.valid,return current_zone()!=nullptr;)
-TZ_CHECK(time_zone.name,return !locate_zone("UTC")->name().empty();)
-TZ_CHECK(time_zone.equal,return *locate_zone("UTC")==*locate_zone("UTC");)
-TZ_CHECK(time_zone.compare,return (*locate_zone("UTC")<=>*locate_zone("UTC"))==0;)
-TZ_CHECK(time_zone.get_info_sys,return locate_zone("UTC")->get_info(sys_seconds{}).offset==0s;)
-TZ_CHECK(time_zone.get_info_local,return locate_zone("UTC")->get_info(local_seconds{}).result==local_info::unique;)
-TZ_CHECK(time_zone.to_local,return locate_zone("UTC")->to_local(sys_seconds{7s})==local_seconds{7s};)
-TZ_CHECK(time_zone.to_sys,return locate_zone("UTC")->to_sys(local_seconds{7s})==sys_seconds{7s};)
-TZ_CHECK(time_zone.choose,return locate_zone("UTC")->to_sys(local_seconds{7s},choose::latest)==sys_seconds{7s};)
-TZ_CHECK(time_zone_link.name,auto& l=get_tzdb().links;return !l.empty()&&!l.front().name().empty();)
-TZ_CHECK(time_zone_link.target,auto& l=get_tzdb().links;return !l.empty()&&!l.front().target().empty();)
-TZ_CHECK(zoned_traits.default_zone,return zoned_traits<const time_zone*>::default_zone()==locate_zone("UTC");)
-TZ_CHECK(zoned_traits.locate_zone,return zoned_traits<const time_zone*>::locate_zone("UTC")==locate_zone("UTC");)
-TZ_CHECK(zoned_time.get_time_zone,return zoned_seconds{}.get_time_zone()==locate_zone("UTC");)
-TZ_CHECK(zoned_time.get_sys_time,return zoned_seconds{"UTC",local_seconds{3s}}.get_sys_time()==sys_seconds{3s};)
-TZ_CHECK(zoned_time.get_local_time,return zoned_seconds{"UTC",sys_seconds{3s}}.get_local_time()==local_seconds{3s};)
-TZ_CHECK(zoned_time.get_info,return zoned_seconds{"UTC",sys_seconds{3s}}.get_info().offset==0s;)
-TZ_CHECK(zoned_time.assign_sys,zoned_seconds t{};t=sys_seconds{2s};return t.get_sys_time()==sys_seconds{2s};)
-TZ_CHECK(zoned_time.assign_local,zoned_seconds t{};t=local_seconds{2s};return t.get_local_time()==local_seconds{2s};)
-TZ_CHECK(zoned_time.convert_sys,return static_cast<sys_seconds>(zoned_seconds{})==sys_seconds{};)
-TZ_CHECK(zoned_time.convert_local,return static_cast<local_seconds>(zoned_seconds{})==local_seconds{};)
-TZ_CHECK(zoned_time.equal,return zoned_seconds{}==zoned_seconds{"UTC",sys_seconds{}};)
-TZ_CHECK(get_leap_second_info.epoch,return !get_leap_second_info(utc_seconds{}).is_leap_second;)
-TZ_CHECK(leap_second.date,auto& l=get_tzdb().leap_seconds;return !l.empty()&&l.front().date()>sys_seconds{};)
-TZ_CHECK(leap_second.value,auto& l=get_tzdb().leap_seconds;return !l.empty()&&l.front().value()==1s;)
-#undef TZ_CHECK
-#if __cpp_lib_chrono >= 201907L || (defined(_GLIBCXX_RELEASE) && _GLIBCXX_RELEASE >= 14)
-#define PARSE_CHECK DATE_CHECK
+TIME_API(utc_clock.now,return utc_clock::now().time_since_epoch()>0s;)
+TIME_API(utc_clock.from_sys,return utc_clock::from_sys(sys_seconds{})==utc_seconds{};)
+TIME_API(utc_clock.to_sys,return utc_clock::to_sys(utc_seconds{})==sys_seconds{};)
+#undef TIME_API
+#ifdef IC_TAI_CLOCK
+#define TIME_API DATE_CHECK
 #else
-#define PARSE_CHECK(id,...) UNSUPPORTED(chrono.id)
+#define TIME_API(id,...) UNSUPPORTED(chrono.id)
 #endif
-PARSE_CHECK(parse.date,istringstream s("2024-02-29");year_month_day t{};s>>parse("%F",t);return !s.fail()&&t==2024y/February/29;)
-PARSE_CHECK(parse.invalid,istringstream s("2023-02-29");year_month_day t{};s>>parse("%F",t);return s.fail();)
-PARSE_CHECK(from_stream.date,istringstream s("2024-02-29");year_month_day t{};from_stream(s,"%F",t);return !s.fail()&&t==2024y/February/29;)
-PARSE_CHECK(from_stream.duration,istringstream s("01:02:03");seconds t{};from_stream(s,"%T",t);return !s.fail()&&t==1h+2min+3s;)
-#undef PARSE_CHECK
+TIME_API(tai_clock.now,return tai_clock::now().time_since_epoch()>0s;)
+TIME_API(tai_clock.to_utc,return tai_clock::to_utc(tai_seconds{378691210s})==utc_seconds{};)
+TIME_API(tai_clock.from_utc,return tai_clock::from_utc(utc_seconds{})==tai_seconds{378691210s};)
+#undef TIME_API
+#ifdef IC_GPS_CLOCK
+#define TIME_API DATE_CHECK
+#else
+#define TIME_API(id,...) UNSUPPORTED(chrono.id)
+#endif
+TIME_API(gps_clock.now,return gps_clock::now().time_since_epoch()>0s;)
+TIME_API(gps_clock.to_utc,return gps_clock::to_utc(gps_seconds{})==utc_seconds{315964809s};)
+TIME_API(gps_clock.from_utc,return gps_clock::from_utc(utc_seconds{315964809s})==gps_seconds{};)
+#undef TIME_API
+#ifdef IC_CLOCK_CAST
+#define TIME_API DATE_CHECK
+#else
+#define TIME_API(id,...) UNSUPPORTED(chrono.id)
+#endif
+TIME_API(clock_cast.utc,return clock_cast<utc_clock>(sys_seconds{})==utc_seconds{};)
+TIME_API(clock_time_conversion.utc,return clock_time_conversion<utc_clock,system_clock>{}(sys_seconds{})==utc_seconds{};)
+#undef TIME_API
+#ifdef IC_TZDB
+#define TIME_API DATE_CHECK
+#else
+#define TIME_API(id,...) UNSUPPORTED(chrono.id)
+#endif
+TIME_API(get_tzdb.version,return !get_tzdb().version.empty();)
+TIME_API(get_tzdb_list.front,return &get_tzdb_list().front()==&get_tzdb();)
+TIME_API(tzdb_list.begin,auto& db=get_tzdb_list();return db.begin()!=db.end();)
+TIME_API(tzdb_list.cbegin,auto& db=get_tzdb_list();return db.cbegin()!=db.cend();)
+TIME_API(reload_tzdb.version,return !reload_tzdb().version.empty();)
+TIME_API(remote_version.nonempty,return !remote_version().empty();)
+TIME_API(tzdb.locate_zone,return get_tzdb().locate_zone("UTC")!=nullptr;)
+TIME_API(tzdb.current_zone,return get_tzdb().current_zone()!=nullptr;)
+TIME_API(locate_zone.utc,return locate_zone("UTC")!=nullptr;)
+TIME_API(current_zone.valid,return current_zone()!=nullptr;)
+TIME_API(time_zone.name,return !locate_zone("UTC")->name().empty();)
+TIME_API(time_zone.equal,return *locate_zone("UTC")==*locate_zone("UTC");)
+TIME_API(time_zone.compare,return (*locate_zone("UTC")<=>*locate_zone("UTC"))==0;)
+TIME_API(time_zone.get_info_sys,return locate_zone("UTC")->get_info(sys_seconds{}).offset==0s;)
+TIME_API(time_zone.get_info_local,return locate_zone("UTC")->get_info(local_seconds{}).result==local_info::unique;)
+TIME_API(time_zone.to_local,return locate_zone("UTC")->to_local(sys_seconds{7s})==local_seconds{7s};)
+TIME_API(time_zone.to_sys,return locate_zone("UTC")->to_sys(local_seconds{7s})==sys_seconds{7s};)
+TIME_API(time_zone.choose,return locate_zone("UTC")->to_sys(local_seconds{7s},choose::latest)==sys_seconds{7s};)
+TIME_API(time_zone.ambiguous,auto z=locate_zone("America/New_York");auto t=local_days{2024y/November/3}+1h+30min;return z->get_info(t).result==local_info::ambiguous;)
+TIME_API(time_zone.nonexistent,auto z=locate_zone("America/New_York");auto t=local_days{2024y/March/10}+2h+30min;return z->get_info(t).result==local_info::nonexistent;)
+TIME_API(time_zone.choose_overlap,auto z=locate_zone("America/New_York");auto t=local_days{2024y/November/3}+1h+30min;return z->to_sys(t,choose::latest)-z->to_sys(t,choose::earliest)==1h;)
+TIME_API(ambiguous_local_time.exception,auto z=locate_zone("America/New_York");try{(void)z->to_sys(local_days{2024y/November/3}+1h+30min);}catch(const ambiguous_local_time& e){return *e.what()!=0;}return false;)
+TIME_API(nonexistent_local_time.exception,auto z=locate_zone("America/New_York");try{(void)z->to_sys(local_days{2024y/March/10}+2h+30min);}catch(const nonexistent_local_time& e){return *e.what()!=0;}return false;)
+TIME_API(time_zone_link.name,auto& l=get_tzdb().links;return !l.empty()&&!l.front().name().empty();)
+TIME_API(time_zone_link.target,auto& l=get_tzdb().links;return !l.empty()&&!l.front().target().empty();)
+#undef TIME_API
+#ifdef IC_ZONED
+#define TIME_API DATE_CHECK
+#else
+#define TIME_API(id,...) UNSUPPORTED(chrono.id)
+#endif
+TIME_API(zoned_traits.default_zone,return zoned_traits<const time_zone*>::default_zone()==locate_zone("UTC");)
+TIME_API(zoned_traits.locate_zone,return zoned_traits<const time_zone*>::locate_zone("UTC")==locate_zone("UTC");)
+TIME_API(zoned_time.get_time_zone,return zoned_seconds{}.get_time_zone()==locate_zone("UTC");)
+TIME_API(zoned_time.get_sys_time,return zoned_seconds{"UTC",local_seconds{3s}}.get_sys_time()==sys_seconds{3s};)
+TIME_API(zoned_time.get_local_time,return zoned_seconds{"UTC",sys_seconds{3s}}.get_local_time()==local_seconds{3s};)
+TIME_API(zoned_time.get_info,return zoned_seconds{"UTC",sys_seconds{3s}}.get_info().offset==0s;)
+TIME_API(zoned_time.assign_sys,zoned_seconds t{};t=sys_seconds{2s};return t.get_sys_time()==sys_seconds{2s};)
+TIME_API(zoned_time.assign_local,zoned_seconds t{};t=local_seconds{2s};return t.get_local_time()==local_seconds{2s};)
+TIME_API(zoned_time.convert_sys,return static_cast<sys_seconds>(zoned_seconds{})==sys_seconds{};)
+TIME_API(zoned_time.convert_local,return static_cast<local_seconds>(zoned_seconds{})==local_seconds{};)
+TIME_API(zoned_time.equal,return zoned_seconds{}==zoned_seconds{"UTC",sys_seconds{}};)
+TIME_API(zoned_time.zone_pointer,return zoned_seconds{locate_zone("UTC"),sys_seconds{5s}}.get_local_time()==local_seconds{5s};)
+TIME_API(zoned_time.convert_duration,zoned_seconds s{"UTC",sys_seconds{5s}};zoned_time<milliseconds> t{s};return t.get_sys_time()==sys_time<milliseconds>{5000ms};)
+TIME_API(zoned_time.change_zone,zoned_seconds s{"UTC",sys_seconds{5s}};zoned_seconds t{"Asia/Tokyo",s};return t.get_local_time()==local_seconds{9h+5s};)
+TIME_API(zoned_time.choose_earliest,zoned_seconds t{"America/New_York",local_days{2024y/November/3}+1h+30min,choose::earliest};return t.get_sys_time()==sys_days{2024y/November/3}+5h+30min;)
+#undef TIME_API
+#ifdef IC_LEAP_INFO
+#define TIME_API DATE_CHECK
+#else
+#define TIME_API(id,...) UNSUPPORTED(chrono.id)
+#endif
+TIME_API(get_leap_second_info.epoch,return !get_leap_second_info(utc_seconds{}).is_leap_second;)
+#undef TIME_API
+#ifdef IC_TZDB
+#define TIME_API DATE_CHECK
+#else
+#define TIME_API(id,...) UNSUPPORTED(chrono.id)
+#endif
+TIME_API(leap_second.date,auto& l=get_tzdb().leap_seconds;return !l.empty()&&l.front().date()>sys_seconds{};)
+TIME_API(leap_second.value,auto& l=get_tzdb().leap_seconds;return !l.empty()&&l.front().value()==1s;)
+TIME_API(leap_second.equal,auto& l=get_tzdb().leap_seconds;return !l.empty()&&l.front()==l.front().date();)
+TIME_API(leap_second.compare,auto& l=get_tzdb().leap_seconds;return l.size()>1&&(l.front()<=>l.back())<0;)
+TIME_API(time_zone_link.compare,auto& l=get_tzdb().links;return l.size()>1&&(l.front()<=>l.back())!=0;)
+TIME_API(time_zone_link.equal,auto& l=get_tzdb().links;return !l.empty()&&l.front()==l.front();)
+#undef TIME_API
+#ifdef IC_CHRONO_PARSE
+#define TIME_API DATE_CHECK
+#else
+#define TIME_API(id,...) UNSUPPORTED(chrono.id)
+#endif
+TIME_API(parse.date,istringstream s("2024-02-29");year_month_day t{};s>>parse("%F",t);return !s.fail()&&t==2024y/February/29;)
+TIME_API(parse.invalid,istringstream s("2023-02-29");year_month_day t{};s>>parse("%F",t);return s.fail();)
+TIME_API(parse.string_format,istringstream s("2024-02-29");year_month_day t{};s>>parse(string{"%F"},t);return !s.fail()&&t==2024y/February/29;)
+TIME_API(parse.abbreviation,istringstream s("2024-02-29 UTC");year_month_day t{};string zone;s>>parse("%F %Z",t,zone);return !s.fail()&&zone=="UTC";)
+TIME_API(parse.offset,istringstream s("2024-02-29 +0530");year_month_day t{};minutes offset;s>>parse("%F %z",t,offset);return !s.fail()&&offset==330min;)
+TIME_API(parse.abbreviation_offset,istringstream s("2024-02-29 UTC +0000");year_month_day t{};string zone;minutes offset;s>>parse("%F %Z %z",t,zone,offset);return !s.fail()&&zone=="UTC"&&offset==0min;)
+#undef TIME_API
+#ifdef IC_CHRONO_FROM_STREAM
+#define TIME_API DATE_CHECK
+#else
+#define TIME_API(id,...) UNSUPPORTED(chrono.id)
+#endif
+TIME_API(from_stream.date,istringstream s("2024-02-29");year_month_day t{};from_stream(s,"%F",t);return !s.fail()&&t==2024y/February/29;)
+#undef TIME_API
+#ifdef IC_CHRONO_FROM_DURATION
+#define TIME_API DATE_CHECK
+#else
+#define TIME_API(id,...) UNSUPPORTED(chrono.id)
+#endif
+TIME_API(from_stream.duration,istringstream s("01:02:03");seconds t{};from_stream(s,"%T",t);return !s.fail()&&t==1h+2min+3s;)
+#undef TIME_API
 #undef DATE_CHECK
 #undef DATE_EXPECT

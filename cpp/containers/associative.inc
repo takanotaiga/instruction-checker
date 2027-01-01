@@ -55,6 +55,8 @@ template<class C,bool multi> auto associative() {
  CT(node.allocator,C a=bank<C>();auto n=a.extract(1);return n.get_allocator()==A{};)
  CT(node.move_ctor,C a=bank<C>();auto x=a.extract(1);auto y=std::move(x);return x.empty()&&bool(y);)
  CT(node.move_assign,C a=bank<C>();auto x=a.extract(1);typename C::node_type y;y=std::move(x);return x.empty()&&bool(y);)
+ CT(node.default_empty,typename C::node_type n;return n.empty()&&!n;)
+ CT(node.swap_free,C a=bank<C>(),b=bank<C>(2);auto x=a.extract(1),y=b.extract(2);using std::swap;swap(x,y);a.insert(std::move(x));return a==bank<C>(2);)
  CT(node.swap,C a=bank<C>(),b=bank<C>(2);auto x=a.extract(1),y=b.extract(2);x.swap(y);a.insert(std::move(x));return a==bank<C>(2);)
  CT(merge.distinct,C a,b=bank<C>();a.merge(b);return a==bank<C>()&&b.empty();)
  CT(merge.move,C a;a.merge(bank<C>());return a==bank<C>();)
@@ -78,6 +80,9 @@ template<class C> auto ordered() {
  using Compare=typename C::key_compare;
  static constexpr Test tests[]={
  CR(ctor.compare,C(Compare{}).empty())
+ CR(ctor.compare_allocator,C(Compare{},typename C::allocator_type{}).empty())
+ CT(ctor.range_compare_allocator,auto v=value<C>(1);return C(&v,&v+1,Compare{},typename C::allocator_type{})==bank<C>();)
+ CR(ctor.list_compare_allocator,C({value<C>(1)},Compare{},typename C::allocator_type{})==bank<C>())
  CT(ctor.range_alloc,auto v=value<C>(1);C a(&v,&v+1,typename C::allocator_type{});return a==bank<C>();)
  CR(ctor.list_alloc,C({value<C>(1)},typename C::allocator_type{})==bank<C>())
  CT(rbegin.mutable,C a=bank<C>();return *a.rbegin()==value<C>(1);)
@@ -104,6 +109,9 @@ template<class C> auto hashed() {
  using H=typename C::hasher;
  using A=typename C::allocator_type;
  static constexpr Test tests[]={
+ CR(ctor.bucket_hash_equal_allocator,C(8,H{},typename C::key_equal{},A{}).bucket_count()>=8)
+ CT(ctor.range_hash_equal_allocator,auto v=value<C>(1);return C(&v,&v+1,8,H{},typename C::key_equal{},A{})==bank<C>();)
+ CR(ctor.list_hash_equal_allocator,C({value<C>(1)},8,H{},typename C::key_equal{},A{})==bank<C>())
  CR(ctor.bucket_count,C(8).bucket_count()>=8)
  CR(ctor.bucket_allocator,C(8,A{}).bucket_count()>=8)
  CR(ctor.hash_allocator,C(8,H{},A{}).bucket_count()>=8)
@@ -135,6 +143,7 @@ template<class C> auto unique_map() {
  static constexpr Test tests[]={
  CT(at.mutable,C a=bank<C>();a.at(1)=7;return a.find(1)->second==7;)
  CT(at.const,const C a=bank<C>();return a.at(1)==10;)
+ CT(at.const_missing,const C a;return throws<out_of_range>([&]{(void)a.at(1);});)
  CT(at.missing,C a;return throws<out_of_range>([&]{(void)a.at(1);});)
  CT(subscript.copy,C a;const int k=1;return a[k]==0&&a.size()==1;)
  CT(subscript.move,C a=bank<C>();return a[1]==10;)
@@ -199,6 +208,25 @@ template<class C> auto transparent_bounds(){
  CT(lower_bound.transparent_const,const C a=bank<C>();return a.lower_bound(Probe{1})==a.begin();)
  CT(upper_bound.transparent,C a=bank<C>();return a.upper_bound(Probe{1})==a.end();)
  CT(upper_bound.transparent_const,const C a=bank<C>();return a.upper_bound(Probe{1})==a.end();)
+ };
+ RETURNS
+}
+
+// Cross-family merge has a separate overload for multi and unique sources.
+// Require that equivalent nodes remain in the source of a unique destination.
+template<class D,class S,bool multi> auto cross_merge(){
+ static constexpr Test tests[]={
+ CT(merge.other_family,D dst;S src=bank<S>();dst.merge(src);return dst==bank<D>()&&src.empty();)
+ CT(merge.other_family_move,D dst;dst.merge(bank<S>());return dst==bank<D>();)
+ CT(merge.other_family_collision,D dst=bank<D>();S src=bank<S>();dst.merge(src);return dst.count(1)==(multi?2:1)&&src.count(1)==(multi?0:1);)
+ };
+ RETURNS
+}
+template<class C> auto unique_nodes(){
+ static constexpr Test tests[]={
+ CT(insert.node_conflict,C a=bank<C>(),b=bank<C>();auto r=a.insert(b.extract(1));return !r.inserted&&r.position==a.begin()&&!r.node.empty();)
+ CT(insert.node_empty,C a;auto r=a.insert(typename C::node_type{});return !r.inserted&&r.position==a.end()&&r.node.empty();)
+ CT(insert.node_hint_conflict,C a=bank<C>(),b=bank<C>();auto n=b.extract(1);auto p=a.insert(a.end(),std::move(n));return p==a.begin()&&!n.empty();)
  };
  RETURNS
 }

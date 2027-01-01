@@ -4,13 +4,18 @@
 #define ALG_CHECK(op,cond,value,expected,...) ALG_REAL(op,cond,value,return close(T(std::op(__VA_ARGS__)),T(expected)))
 #define ALG_SUFFIX_CHECK(op,cond,value,expected,...) ALG_REAL(op,cond,value,return close(T(::op(__VA_ARGS__)),T(expected)))
 #define ALG_NUMBER(constant, value) ALG_ENTRY("std.numbers." #constant "." ALG_TYPE_NAME ".reference", using T=ALG_TYPE;return close(std::numbers::constant##_v<T>,T(value));)
-#if defined(__cpp_lib_math_special_functions)
-#define ALG_SPECIAL ALG_CHECK
-#define ALG_SPECIAL_SUFFIX ALG_CHECK
-#else
-#define ALG_SPECIAL(op,cond,...) {"std.cmath." #op "." ALG_TYPE_NAME "." #cond,nullptr},
+// Math special functions may be supplied individually even without the
+// aggregate feature-test macro. Make arguments dependent before lookup.
+#define ALG_SPECIAL(op,cond,value,expected,...)                                \
+  ALG_ENTRY("std.cmath." #op "." ALG_TYPE_NAME "." #cond,                      \
+    volatile ALG_TYPE source=static_cast<ALG_TYPE>(value);                      \
+    return []<class T>(T x) -> bool {                                          \
+      using namespace std;                                                     \
+      if constexpr (requires { op(__VA_ARGS__); })                             \
+        return close(T(op(__VA_ARGS__)),T(expected));                          \
+      else return missing_overload<bool>();                                    \
+    }(source);)
 #define ALG_SPECIAL_SUFFIX ALG_SPECIAL
-#endif
 #define ALG_TYPE_NAME "float"
 #define ALG_TYPE float
 #define MATH(op,...) ALG_CHECK(op,__VA_ARGS__) ALG_SUFFIX_CHECK(op##f,__VA_ARGS__)

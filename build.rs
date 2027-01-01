@@ -1,3 +1,5 @@
+mod build_alg;
+use std::io::Write;
 use std::{env, fs, path::PathBuf, process::Command};
 
 // Availability depends on the SDK and standard library, even on the same OS.
@@ -12,13 +14,31 @@ fn probe(build: &mut cc::Build, key: &str, source: &str) {
         .arg(&path)
         .output()
         .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let mut report = fs::OpenOptions::new()
+        .append(true)
+        .open(path.with_file_name("probes.txt"))
+        .unwrap();
     if output.status.success() {
+        writeln!(report, "{key:<36} YES").unwrap();
         build.define(key, None);
+    } else {
+        let error = stderr
+            .lines()
+            .find_map(|s| s.split_once("error: ").map(|(_, e)| e))
+            .unwrap_or("compiler rejected expression");
+        writeln!(report, "{key:<36} NO   {error}").unwrap();
     }
 }
 
 fn main() {
     println!("cargo:rerun-if-changed=cpp");
+    println!("cargo:rerun-if-changed=build_alg.rs");
+    fs::write(
+        PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("probes.txt"),
+        "",
+    )
+    .unwrap();
     let mut build = cc::Build::new();
     build
         .cpp(true)
@@ -65,8 +85,42 @@ fn main() {
         "IC_POINTER_SAFETY",
         "#include <memory>\nvoid f(){(void)std::get_pointer_safety();}",
     );
+    for (key, source) in [
+        (
+            "IC_SYNCBUF",
+            "#include <syncstream>\n#include <sstream>\nvoid f(){std::ostringstream b;std::osyncstream s(b);s<<std::emit_on_flush; s.emit();}",
+        ),
+        (
+            "IC_SHARED_ATOMIC",
+            "#include <memory>\n#include <atomic>\nvoid f(){std::atomic<std::shared_ptr<int>> a; (void)a.load();a.wait(nullptr);}",
+        ),
+        (
+            "IC_WEAK_ATOMIC",
+            "#include <memory>\n#include <atomic>\nvoid f(){std::atomic<std::weak_ptr<int>> a; (void)a.load();a.wait({});}",
+        ),
+        (
+            "IC_LAYOUT",
+            "#include <type_traits>\nstruct A{int a;};struct B{int b;};constexpr bool x=std::is_layout_compatible_v<A,B>;",
+        ),
+        (
+            "IC_CORRESPONDING",
+            "#include <type_traits>\nstruct A{int a;};struct B{int b;};constexpr bool x=std::is_corresponding_member(&A::a,&B::b);",
+        ),
+        (
+            "IC_INTERCONVERT_BASE",
+            "#include <type_traits>\nstruct A{int a;};struct B:A{};constexpr bool x=std::is_pointer_interconvertible_base_of_v<A,B>;",
+        ),
+        (
+            "IC_INTERCONVERT_FIELD",
+            "#include <type_traits>\nstruct A{int a;};constexpr bool x=std::is_pointer_interconvertible_with_class(&A::a);",
+        ),
+    ] {
+        probe(&mut build, key, source);
+    }
+    build_alg::configure(&mut build);
     build
         .files([
+            "cpp/platform.cpp",
             "cpp/registry.cpp",
             "cpp/suite.cpp",
             "cpp/scalars.cpp",

@@ -123,3 +123,52 @@ VIEW(elements.int.second, std::pair<int,int> p[]={{1,2},{3,4}};return std::range
 VIEW(keys.int.first, std::pair<int,int> p[]={{1,2},{3,4}};return std::ranges::equal(p|std::views::keys,std::array{1,3});)
 VIEW(values.int.second, std::pair<int,int> p[]={{1,2},{3,4}};return std::ranges::equal(p|std::views::values,std::array{2,4});)
 #undef VIEW
+
+// Adaptor arithmetic and access. Use separate objects for each operation,
+// particularly mutating postfix operations and reverse iterator offsets.
+#define ADAPT(type, make, expected, op, ...) \
+  ALG_ENTRY("std.iterator." #type ".int." #op, \
+            int data[]{1,2,3,4};auto i=make;constexpr int first=expected; \
+            __VA_ARGS__)
+#define ADAPT_MATRIX(type, make, expected) \
+ ADAPT(type,make,expected,dereference,return *i==first;) \
+ ADAPT(type,make,expected,increment,return *++i==(first==1?2:3);) \
+ ADAPT(type,make,expected,predecrement,++i;return *--i==first;) \
+ ADAPT(type,make,expected,postdecrement,++i;auto j=i--;return *i==first&&*j!=first;) \
+ ADAPT(type,make,expected,offset_plus,return *(i+3)==5-first;) \
+ ADAPT(type,make,expected,offset_left,return *(3+i)==5-first;) \
+ ADAPT(type,make,expected,offset_minus,auto j=i+3;return *(j-3)==first;) \
+ ADAPT(type,make,expected,add_assign,i+=3;return *i==5-first;) \
+ ADAPT(type,make,expected,subtract_assign,i+=3;i-=3;return *i==first;) \
+ ADAPT(type,make,expected,equal,auto j=i;return i==j&&*j==first;) \
+ ADAPT(type,make,expected,order,return (i<=>(i+2))<0&&*i==first;) \
+ ADAPT(type,make,expected,iter_move,return std::ranges::iter_move(i)==first;) \
+ ADAPT(type,make,expected,iter_swap,std::ranges::iter_swap(i,i+3);return *i==5-first;)
+ADAPT_MATRIX(reverse_iterator,std::reverse_iterator(data+4),4)
+ADAPT_MATRIX(move_iterator,std::move_iterator(data+0),1)
+ADAPT_MATRIX(counted_iterator,std::counted_iterator(data+0,4),1)
+#undef ADAPT_MATRIX
+#undef ADAPT
+
+#define ITERATOR_OP(label, ...) ALG_ENTRY("std.iterator." #label, int a[]{1,2,3,4}; __VA_ARGS__)
+ITERATOR_OP(move_iterator.int.difference,return std::move_iterator(a+4)-std::move_iterator(a+0)==4;)
+ITERATOR_OP(move_iterator.int.postincrement,auto i=std::move_iterator(a+0);return *i++==1&&*i==2;)
+ITERATOR_OP(move_sentinel.int.base,return std::move_sentinel(a+4).base()==a+4;)
+ITERATOR_OP(move_sentinel.int.equal,return std::move_iterator(a+4)==std::move_sentinel(a+4);)
+ITERATOR_OP(counted_iterator.int.difference,auto i=std::counted_iterator(a+0,4);return i+2-i==2;)
+ITERATOR_OP(counted_iterator.int.index,auto i=std::counted_iterator(a+0,4);return i[3]==4;)
+ITERATOR_OP(counted_iterator.int.postincrement,auto i=std::counted_iterator(a+0,4);return *i++==1&&i.count()==3;)
+ITERATOR_OP(counted_iterator.int.sentinel_distance,auto i=std::counted_iterator(a+0,4);return std::default_sentinel-i==4;)
+ITERATOR_OP(next.int.list,std::list<int> l(a,a+4);return *std::next(l.begin())==2;)
+ITERATOR_OP(prev.int.list,std::list<int> l(a,a+4);return *std::prev(l.end())==4;)
+ITERATOR_OP(advance.int.list_backward,std::list<int> l(a,a+4);auto i=l.end();std::advance(i,-2);return *i==3;)
+ITERATOR_OP(distance.int.list,std::list<int> l(a,a+4);return std::distance(l.begin(),l.end())==4;)
+ITERATOR_OP(begin.int.builtin_array,return std::begin(a)==a;)
+ITERATOR_OP(end.int.builtin_array,return std::end(a)==a+4;)
+ITERATOR_OP(rbegin.int.builtin_array,return *std::rbegin(a)==4;)
+ITERATOR_OP(rend.int.builtin_array,return std::rend(a).base()==a;)
+ITERATOR_OP(size.int.builtin_array,return std::size(a)==4;)
+ITERATOR_OP(ssize.int.builtin_array,return std::ssize(a)==4;)
+ITERATOR_OP(empty.int.builtin_array,return !std::empty(a);)
+ITERATOR_OP(data.int.builtin_array,return std::data(a)==a;)
+#undef ITERATOR_OP

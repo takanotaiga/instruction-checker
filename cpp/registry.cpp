@@ -1,10 +1,9 @@
 #include "registry.hpp"
-extern const Registry base_registry, scalar_registry, alg_registry,
-    containers_registry, library_registry;
+extern const Registry base_registry, scalar_registry, alg_registry, containers_registry,
+    library_registry, platform_registry;
 namespace {
-constexpr const Registry *suites[]{&base_registry, &scalar_registry,
-                                   &alg_registry, &containers_registry,
-                                   &library_registry};
+constexpr const Registry *suites[]{&base_registry,       &scalar_registry,  &alg_registry,
+                                   &containers_registry, &library_registry, &platform_registry};
 const Registry *locate(std::size_t &index) {
   for (auto suite : suites) {
     const auto n = suite->count();

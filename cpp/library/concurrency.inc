@@ -153,8 +153,11 @@ IC_FLAG(atomic_flag_test_and_set_explicit,return !atomic_flag_test_and_set_expli
 IC_FLAG(atomic_flag_clear,f.test_and_set();atomic_flag_clear(&f);return !f.test();)
 IC_FLAG(atomic_flag_clear_explicit,f.test_and_set();atomic_flag_clear_explicit(&f,memory_order_release);return !f.test();)
 #undef IC_FLAG
-#ifdef __cpp_lib_atomic_shared_ptr
+#ifdef IC_SHARED_ATOMIC
 #define IC_SP(id, ...) PROBE(atomic.shared_ptr.id,auto p=make_shared<int>(2);atomic<shared_ptr<int>> a(p);__VA_ARGS__)
+#else
+#define IC_SP(id, ...) UNSUPPORTED(atomic.shared_ptr.id)
+#endif
 IC_SP(load,return a.load()==p;)
 IC_SP(store,a.store(nullptr);return !a.load();)
 IC_SP(exchange,return a.exchange(nullptr)==p && !a.load();)
@@ -162,7 +165,11 @@ IC_SP(compare_exchange_strong,auto q=p;return a.compare_exchange_strong(q,nullpt
 IC_SP(compare_exchange_weak,shared_ptr<int> q;return !a.compare_exchange_weak(q,nullptr) && q==p;)
 IC_SP(wait,a.wait(nullptr);return a.load()==p;)
 #undef IC_SP
+#ifdef IC_WEAK_ATOMIC
 #define IC_WP(id, ...) PROBE(atomic.weak_ptr.id,auto p=make_shared<int>(2);atomic<weak_ptr<int>> a(p);__VA_ARGS__)
+#else
+#define IC_WP(id, ...) UNSUPPORTED(atomic.weak_ptr.id)
+#endif
 IC_WP(load,return a.load().lock()==p;)
 IC_WP(store,a.store({});return a.load().expired();)
 IC_WP(exchange,return a.exchange({}).lock()==p && a.load().expired();)
@@ -170,10 +177,7 @@ IC_WP(compare_exchange_strong,weak_ptr<int> q=p;return a.compare_exchange_strong
 IC_WP(compare_exchange_weak,weak_ptr<int> q;return !a.compare_exchange_weak(q,{}) && q.lock()==p;)
 IC_WP(wait,a.wait({});return a.load().lock()==p;)
 #undef IC_WP
-#else
-UNSUPPORTED(atomic.shared_ptr)
-UNSUPPORTED(atomic.weak_ptr)
-#endif
+
 
 // Thread and stop-token ownership. All detached tasks own their result state.
 #define IC_THREAD(kind) \

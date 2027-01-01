@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <cmath>
 #include <compare>
 #include <concepts>
@@ -333,74 +334,9 @@ template<class T> inline constexpr Probe pointers[] = {
 };
 // clang-format on
 
-// Comparing unlike signs directly is the behavior under test.
-#if defined(__GNUC__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wsign-compare"
-#endif
-// Standard arithmetic conversions. The caller supplies the expected common
-// type as an independent oracle, including promotions of 8/16-bit integers.
-// clang-format off
-#define IC_MIXED_UPDATE(id, initial, op, rhs, expected) \
-  IC_PROBE(id, L value=read<L>(initial);L &ref=(value op read<R>(rhs));return &ref==&value && value==L(expected);)
-template<class L, class R, class C> inline constexpr Probe mixed[] = {
-  IC_MIXED_UPDATE(assign.normal,0,=,5,5)
-  IC_MIXED_UPDATE(add_assign.normal,23,+=,5,28)
-  IC_MIXED_UPDATE(sub_assign.normal,23,-=,5,18)
-  IC_MIXED_UPDATE(mul_assign.normal,23,*=,5,115)
-  IC_MIXED_UPDATE(div_assign.exact,25,/=,5,5)
-#define IC_MIX(id, op, x, y, result) IC_EXPECT(id, (std::is_same_v<decltype(L{} op R{}), C>) && (read<L>(x) op read<R>(y))==C(result))
-  IC_MIX(add.normal,+,23,5,28)
-  IC_MIX(sub.normal,-,23,5,18)
-  IC_MIX(mul.normal,*,23,5,115)
-  IC_MIX(div.exact,/,25,5,5)
-  IC_EXPECT(conditional.common_type, (std::is_same_v<decltype(true ? L{} : R{}),C>) && (read<bool>(false) ? read<L>(0) : read<R>(1))==C(1))
-  IC_EXPECT(equal.normal, read<L>(5)==read<R>(5))
-  IC_EXPECT(not_equal.normal, read<L>(3)!=read<R>(5))
-  IC_EXPECT(less.normal, read<L>(3)<read<R>(5))
-  IC_EXPECT(less_equal.normal, read<L>(3)<=read<R>(5))
-  IC_EXPECT(greater.normal, read<L>(5)>read<R>(3))
-  IC_EXPECT(greater_equal.normal, read<L>(5)>=read<R>(3))
-#undef IC_MIX
-};
-// clang-format on
+#include "scalar/pairs.inc"
 
-// clang-format off
-template<class L, class R, class C> inline constexpr Probe mixed_integral[] = {
-  IC_MIXED_UPDATE(mod_assign.normal,23,%=,5,3)
-  IC_MIXED_UPDATE(and_assign.normal,0x53,&=,0x36,0x12)
-  IC_MIXED_UPDATE(or_assign.normal,0x53,|=,0x36,0x77)
-  IC_MIXED_UPDATE(xor_assign.normal,0x53,^=,0x36,0x65)
-  IC_MIXED_UPDATE(shift_left_assign.normal,5,<<=,2,20)
-  IC_MIXED_UPDATE(shift_right_assign.normal,23,>>=,2,5)
-  IC_EXPECT(shift_left.normal,(read<L>(5)<<read<R>(2))==20)
-  IC_EXPECT(shift_right.normal,(read<L>(23)>>read<R>(2))==5)
-#undef IC_MIXED_UPDATE
-  IC_EXPECT(mod.normal, (read<L>(23)%read<R>(5))==C(3))
-  IC_EXPECT(bit_and.normal, (read<L>(0x53)&read<R>(0x36))==C(0x12))
-  IC_EXPECT(bit_or.normal, (read<L>(0x53)|read<R>(0x36))==C(0x77))
-  IC_EXPECT(bit_xor.normal, (read<L>(0x53)^read<R>(0x36))==C(0x65))
-};
-// clang-format on
-
-// clang-format off
-template<class S,class U,class C> inline constexpr Probe mixed_sign[] = {
-  IC_EXPECT(less.negative_vs_unsigned, (read<S>(-1)<read<U>(1))==std::is_signed_v<C>)
-  IC_EXPECT(greater.negative_vs_unsigned, (read<S>(-1)>read<U>(1))==std::is_unsigned_v<C>)
-  IC_EXPECT(equal.negative_vs_max,(read<S>(-1)==read<U>(std::numeric_limits<U>::max()))==(std::is_unsigned_v<C> && sizeof(C)==sizeof(U)))
-  IC_EXPECT(add.negative_vs_unsigned, read<S>(-1)+read<U>(2)==C(1))
-  IC_EXPECT(sub.negative_vs_unsigned, read<S>(-1)-read<U>(2)==C(-3))
-  IC_EXPECT(mul.negative_vs_unsigned, read<S>(-1)*read<U>(2)==C(-2))
-  IC_EXPECT(div.negative_vs_unsigned, read<S>(-1)/read<U>(2)==(std::is_unsigned_v<C>?std::numeric_limits<C>::max()/2:0))
-  IC_EXPECT(mod.negative_vs_unsigned, read<S>(-1)%read<U>(2)==C(std::is_unsigned_v<C>?1:-1))
-};
-// clang-format on
-#if defined(__GNUC__)
-#pragma GCC diagnostic pop
-#endif
-
-// A conversion row is emitted for every source spelling and every fundamental
-// arithmetic target. Seven is exactly representable by every non-bool target.
+// Every registered source spelling is converted to every target spelling.
 template <class From, class To> bool cast_positive() {
   constexpr int expected = std::is_same_v<From, bool> || std::is_same_v<To, bool> ? 1 : 7;
   return static_cast<To>(read<From>(7)) == expected;
@@ -408,27 +344,13 @@ template <class From, class To> bool cast_positive() {
 
 // clang-format off
 template<class T> inline constexpr Probe conversions[] = {
-#define IC_CONVERT(target, label) {"static_cast." #label ".positive", cast_positive<T,target>},
-  IC_CONVERT(bool,bool)
-  IC_CONVERT(char,char)
-  IC_CONVERT(signed char,signed_char)
-  IC_CONVERT(unsigned char,unsigned_char)
-  IC_CONVERT(wchar_t,wchar_t)
-  IC_CONVERT(char8_t,char8_t)
-  IC_CONVERT(char16_t,char16_t)
-  IC_CONVERT(char32_t,char32_t)
-  IC_CONVERT(short,short)
-  IC_CONVERT(unsigned short,unsigned_short)
-  IC_CONVERT(int,int)
-  IC_CONVERT(unsigned,unsigned)
-  IC_CONVERT(long,long)
-  IC_CONVERT(unsigned long,unsigned_long)
-  IC_CONVERT(long long,long_long)
-  IC_CONVERT(unsigned long long,unsigned_long_long)
-  IC_CONVERT(float,float)
-  IC_CONVERT(double,double)
-  IC_CONVERT(long double,long_double)
-#undef IC_CONVERT
+#define IC_FUNDAMENTAL(kind,target,label) {"static_cast." #label ".positive", cast_positive<T,target>},
+#define IC_ALIAS IC_FUNDAMENTAL
+#define IC_EXACT IC_FUNDAMENTAL
+#include "scalar/types.inc"
+#undef IC_FUNDAMENTAL
+#undef IC_ALIAS
+#undef IC_EXACT
 };
 // clang-format on
 
@@ -565,75 +487,16 @@ template <class T> constexpr std::span<const Probe> negatives() {
 #define IC_INT(T, label)                                                                               \
   IC_NUMBER(T, label){"types." #label ".", integral<T>}, {"types." #label ".", sign_group<T>()},
 #define IC_FLOAT(T, label) IC_NUMBER(T, label){"types." #label ".", floating<T>},
-#define IC_PAIR(L, R, C)                                                                               \
-  {"types." #L "." #R ".", mixed<L, R, C>}, {"types." #R "." #L ".", mixed<R, L, C>},
-#define IC_INT_PAIR(L, R, C)                                                                           \
-  IC_PAIR(L, R, C){"types." #L "." #R ".", mixed_sign<L, R, C>},                                       \
-      {"types." #L "." #R ".", mixed_integral<L, R, C>},                                               \
-      {"types." #R "." #L ".", mixed_integral<R, L, C>},
 // clang-format off
 inline constexpr Group groups[] = {
-  IC_BASE(bool,bool)
+#define IC_FUNDAMENTAL(kind,T,id) IC_##kind(T,id)
+#define IC_ALIAS IC_FUNDAMENTAL
+#define IC_EXACT IC_FUNDAMENTAL
+#include "scalar/types.inc"
+#undef IC_FUNDAMENTAL
+#undef IC_ALIAS
+#undef IC_EXACT
   {"types.bool.",boolean},
-  IC_INT(std::int8_t,int8_t)
-  IC_INT(std::uint8_t,uint8_t)
-  IC_INT(std::int16_t,int16_t)
-  IC_INT(std::uint16_t,uint16_t)
-  IC_INT(std::int32_t,int32_t)
-  IC_INT(std::uint32_t,uint32_t)
-  IC_INT(std::int64_t,int64_t)
-  IC_INT(std::uint64_t,uint64_t)
-  IC_INT(std::int_least8_t,int_least8_t)
-  IC_INT(std::uint_least8_t,uint_least8_t)
-  IC_INT(std::int_least16_t,int_least16_t)
-  IC_INT(std::uint_least16_t,uint_least16_t)
-  IC_INT(std::int_least32_t,int_least32_t)
-  IC_INT(std::uint_least32_t,uint_least32_t)
-  IC_INT(std::int_least64_t,int_least64_t)
-  IC_INT(std::uint_least64_t,uint_least64_t)
-  IC_INT(std::int_fast8_t,int_fast8_t)
-  IC_INT(std::uint_fast8_t,uint_fast8_t)
-  IC_INT(std::int_fast16_t,int_fast16_t)
-  IC_INT(std::uint_fast16_t,uint_fast16_t)
-  IC_INT(std::int_fast32_t,int_fast32_t)
-  IC_INT(std::uint_fast32_t,uint_fast32_t)
-  IC_INT(std::int_fast64_t,int_fast64_t)
-  IC_INT(std::uint_fast64_t,uint_fast64_t)
-  IC_INT(std::intmax_t,intmax_t)
-  IC_INT(std::uintmax_t,uintmax_t)
-  IC_INT(char,char)
-  IC_INT(signed char,signed_char)
-  IC_INT(unsigned char,unsigned_char)
-  IC_INT(wchar_t,wchar_t)
-  IC_INT(char8_t,char8_t)
-  IC_INT(char16_t,char16_t)
-  IC_INT(char32_t,char32_t)
-  IC_INT(short,short)
-  IC_INT(unsigned short,unsigned_short)
-  IC_INT(int,int)
-  IC_INT(unsigned,unsigned)
-  IC_INT(long,long)
-  IC_INT(unsigned long,unsigned_long)
-  IC_INT(long long,long_long)
-  IC_INT(unsigned long long,unsigned_long_long)
-  IC_INT(std::size_t,size_t)
-  IC_INT(std::ptrdiff_t,ptrdiff_t)
-  IC_INT(std::intptr_t,intptr_t)
-  IC_INT(std::uintptr_t,uintptr_t)
-  IC_FLOAT(float,float)
-  IC_FLOAT(double,double)
-  IC_FLOAT(long double,long_double)
-  IC_INT_PAIR(int8_t,uint8_t,int)
-  IC_INT_PAIR(int16_t,uint16_t,int)
-  IC_INT_PAIR(int32_t,uint32_t,uint32_t)
-  IC_INT_PAIR(int64_t,uint64_t,uint64_t)
-  IC_INT_PAIR(int64_t,uint32_t,int64_t)
-  IC_INT_PAIR(int32_t,uint64_t,uint64_t)
-  IC_PAIR(float,int,float)
-  IC_PAIR(double,int,double)
-  IC_PAIR(float,double,double)
-  IC_PAIR(double,int64_t,double)
-  IC_PAIR(float,uint32_t,float)
   {"types.core.",other},
 };
 // clang-format on
@@ -649,15 +512,13 @@ inline constexpr Group groups[] = {
 #undef IC_NUMBER
 #undef IC_INT
 #undef IC_FLOAT
-#undef IC_PAIR
-#undef IC_INT_PAIR
 } // namespace detail
 
 constexpr std::size_t count() {
   std::size_t n = 0;
   for (auto &g : detail::groups)
     n += g.entries.size();
-  return n;
+  return n + detail::pairs::count();
 }
 
 // Only the enumerating parent needs strings. Child processes use numeric
@@ -669,6 +530,7 @@ inline const char *name(std::size_t index) {
     for (auto &g : detail::groups)
       for (auto &entry : g.entries)
         result.emplace_back(std::string(g.prefix) + entry.condition);
+    detail::pairs::append_names(result);
     return result;
   }();
   return index < names.size() ? names[index].c_str() : nullptr;
@@ -680,6 +542,6 @@ inline unsigned char run(std::size_t index) {
       return g.entries[index].test() ? 0 : 10;
     index -= g.entries.size();
   }
-  return 2;
+  return detail::pairs::run(index);
 }
 } // namespace scalar

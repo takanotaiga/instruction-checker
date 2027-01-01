@@ -154,22 +154,28 @@ EXPECT(type_traits.bool.disjunction.true.compile_time, disjunction_v<false_type,
 EXPECT(type_traits.bool.negation.compile_time, negation_v<false_type>)
 PROBE(type_traits.bool.is_constant_evaluated.compile_time, constexpr auto evaluated=[] {return std::is_constant_evaluated();};constexpr bool b=evaluated();return b;)
 EXPECT(type_traits.bool.is_constant_evaluated.runtime, !std::is_constant_evaluated())
-#ifdef __cpp_lib_is_layout_compatible
+#ifdef IC_LAYOUT
 PROBE(type_traits.struct.is_layout_compatible.compile_time,
       struct A { int x; }; struct B { int y; }; return is_layout_compatible_v<A,B>;)
+#else
+UNSUPPORTED(type_traits.struct.is_layout_compatible.compile_time)
+#endif
+#ifdef IC_CORRESPONDING
 PROBE(type_traits.field.is_corresponding_member.compile_time,
       struct A { int x; }; struct B { int y; }; return std::is_corresponding_member(&A::x,&B::y);)
 #else
-UNSUPPORTED(type_traits.struct.is_layout_compatible.compile_time)
 UNSUPPORTED(type_traits.field.is_corresponding_member.compile_time)
 #endif
-#ifdef __cpp_lib_is_pointer_interconvertible
+#ifdef IC_INTERCONVERT_BASE
 PROBE(type_traits.struct.is_pointer_interconvertible_base_of.compile_time,
       struct A { int x; }; struct B:A {}; return is_pointer_interconvertible_base_of_v<A,B>;)
+#else
+UNSUPPORTED(type_traits.struct.is_pointer_interconvertible_base_of.compile_time)
+#endif
+#ifdef IC_INTERCONVERT_FIELD
 PROBE(type_traits.field.is_pointer_interconvertible_with_class.compile_time,
       struct A { int x; }; return std::is_pointer_interconvertible_with_class(&A::x);)
 #else
-UNSUPPORTED(type_traits.struct.is_pointer_interconvertible_base_of.compile_time)
 UNSUPPORTED(type_traits.field.is_pointer_interconvertible_with_class.compile_time)
 #endif
 

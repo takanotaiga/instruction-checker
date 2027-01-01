@@ -17,6 +17,8 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Action {
+    /// Show compiler and SDK feature checks with the first diagnostic
+    Probes { language: Language },
     /// List registered cases without executing them
     List { language: Language },
     Check {
@@ -94,12 +96,22 @@ fn code_outcome(code: i32) -> (&'static str, String) {
         0 => ("PASS", String::new()),
         10 => ("FAIL", "unexpected result".into()),
         11 => ("FAIL", "C++ exception".into()),
-        12 => ("SKIP", "unsupported feature".into()),
+        12 => (
+            "SKIP",
+            "API unavailable in this build (ic probes cpp)".into(),
+        ),
+        13 => ("SKIP", "CPU extension not advertised by host OS".into()),
         _ => ("CRASH", format!("exit status: {code}")),
     }
 }
 fn run() -> Result<u8, Box<dyn std::error::Error>> {
     let (language, csv, show, filter, timeout, jobs, batch_size) = match Cli::parse().command {
+        Action::Probes {
+            language: Language::Cpp,
+        } => {
+            print!("{}", include_str!(concat!(env!("OUT_DIR"), "/probes.txt")));
+            return Ok(0);
+        }
         Action::List { language } => {
             for name in (0..).map_while(|i| language.name(i)) {
                 writeln!(io::stdout().lock(), "{name}")?;
