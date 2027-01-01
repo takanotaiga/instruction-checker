@@ -148,6 +148,7 @@ fn run() -> Result<u8, Box<dyn std::error::Error>> {
         let start = Instant::now();
         let mut child = Command::new(&exe)
             .args(["worker", id, &i.to_string()])
+            .stdin(std::process::Stdio::null())
             .spawn()?;
         let status = child.wait_timeout(Duration::from_secs(timeout));
         if !matches!(status, Ok(Some(_))) {

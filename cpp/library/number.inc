@@ -286,8 +286,8 @@ PROBE(complex.Extended.tan.real_axis,using T=Extended;T x=0.5;return abs(std::ta
 PROBE(complex.Extended.tanh.real_axis,using T=Extended;T x=0.5;return abs(std::tanh(complex<T>(x))-std::tanh(x))<1e-5;)
 
 #define DIST_OBS(D,T,F,expected,...) \
- PROBE(random.D.T.F.custom,D<T> d(__VA_ARGS__);return d.F()==(expected);) \
- PROBE(random.D.T.param.F,D<T> d(__VA_ARGS__);return d.param().F()==(expected);)
+ PROBE(random.D.T.F.custom,D<T> d(__VA_ARGS__);return observed(d.F(),(expected));) \
+ PROBE(random.D.T.param.F,D<T> d(__VA_ARGS__);return observed(d.param().F(),(expected));)
 #define INT_OBS(T) \
  DIST_OBS(uniform_int_distribution,T,a,3,3,8) \
  DIST_OBS(uniform_int_distribution,T,b,8,3,8) \

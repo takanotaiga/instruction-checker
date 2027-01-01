@@ -80,3 +80,25 @@ fn parallel_cases_match_registry_in_order() {
         .collect();
     assert_eq!(actual, names);
 }
+
+#[test]
+fn operator_conditions_have_distinct_names() {
+    let list = Command::new(IC).args(["list", "cpp"]).output().unwrap();
+    assert!(list.status.success());
+    let names = String::from_utf8(list.stdout).unwrap();
+    for ty in [
+        "int8_t", "uint8_t", "int16_t", "uint16_t", "int32_t", "uint32_t", "int64_t", "uint64_t",
+    ] {
+        for op in [
+            "add.normal",
+            "add.zero",
+            "add_assign.normal",
+            "equal.same",
+            "equal.different",
+            "shift_left_assign.normal",
+        ] {
+            let key = format!("types.{ty}.{op}");
+            assert!(names.lines().any(|name| name == key), "{key}");
+        }
+    }
+}

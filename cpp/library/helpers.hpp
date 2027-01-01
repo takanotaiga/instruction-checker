@@ -120,3 +120,40 @@ inline int wide_scan_buffer(const wchar_t *b, const wchar_t *fmt, ...) {
   va_end(args);
   return count;
 }
+// Standard-stream operations run only in a fresh worker. Redirect before any
+// I/O so no case reads the caller's terminal or writes to the result table.
+inline bool input_fixture() { return std::ungetc('7', stdin) == '7'; }
+inline bool wide_input_fixture() { return std::ungetwc(L'7', stdin) == L'7'; }
+inline bool redirect_output(FILE *stream) {
+  return std::freopen("/dev/null", "w", stream) != nullptr;
+}
+#define STD_ARGS(name, type, fn)                                               \
+  inline int name(const type *fmt, ...) {                                      \
+    va_list args;                                                              \
+    va_start(args, fmt);                                                       \
+    int n = std::fn(fmt, args);                                                \
+    va_end(args);                                                              \
+    return n;                                                                  \
+  }
+STD_ARGS(print_standard, char, vprintf)
+STD_ARGS(scan_standard, char, vscanf)
+STD_ARGS(wprint_standard, wchar_t, vwprintf)
+STD_ARGS(wscan_standard, wchar_t, vwscanf)
+#undef STD_ARGS
+inline int print_fixed(char *buf, const char *fmt, ...) {
+  va_list args;
+  va_start(args, fmt);
+  int n = std::vsprintf(buf, fmt, args);
+  va_end(args);
+  return n;
+}
+
+// libstdc++ and libc++ use different element types for some distribution
+// observers. Compare the specified values independently of the return type.
+template <class T, class U> bool observed(const T &a, const U &b) {
+  return a == b;
+}
+template <class T, class U>
+bool observed(const vector<T> &a, const vector<U> &b) {
+  return ranges::equal(a, b);
+}

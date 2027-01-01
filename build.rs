@@ -55,6 +55,16 @@ fn main() {
         "IC_IS_CLOCK",
         "#include <chrono>\nstatic_assert(std::chrono::is_clock_v<std::chrono::system_clock>);",
     );
+    probe(
+        &mut build,
+        "IC_C8",
+        "#include <cuchar>\nvoid f(){(void)&std::mbrtoc8;(void)&std::c8rtomb;}",
+    );
+    probe(
+        &mut build,
+        "IC_POINTER_SAFETY",
+        "#include <memory>\nvoid f(){(void)std::get_pointer_safety();}",
+    );
     build
         .files([
             "cpp/registry.cpp",

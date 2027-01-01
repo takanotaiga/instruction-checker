@@ -22,6 +22,10 @@ for row in rows:
     groups[group][row["status"]] += 1
     if name.startswith("simd.") or row["status"] not in ("PASS", "SKIP"):
         print(name, row["status"], row["detail"], file=sys.stderr)
+print(f"{len(rows)} unique results verified",file=sys.stderr)
+for group,c in sorted(groups.items()):
+    if c["SKIP"]:
+        print(f"SKIP {group} {c['SKIP']}",file=sys.stderr)
 print(f'### {rows[0]["os"]} {rows[0]["arch"]} · {len(rows)} checks\n')
 print('| Group | PASS | SKIP | Failed |\n|---|---:|---:|---:|')
 for name, counts in sorted(groups.items()):

@@ -87,3 +87,23 @@ RESOURCE(unsynchronized_pool_resource)
 #undef RESOURCE
 PROBE(new.int.launder.live,int a=7;return *launder(&a)==7;)
 PROBE(new.handler.set_get.roundtrip,auto h=get_new_handler();return set_new_handler(h)==h;)
+PROBE(memory.int.destroy_at.destructor,struct X{int& n;~X(){++n;}};int n=0;alignas(X) unsigned char b[sizeof(X)];auto x=::new(b) X{n};destroy_at(x);return n==1;)
+PROBE(scoped_allocator.int.deallocate.single,scoped_allocator_adaptor<allocator<int>> a;auto p=a.allocate(1);a.construct(p,7);int v=*p;a.destroy(p);a.deallocate(p,1);return v==7;)
+PROBE(scoped_allocator.int.select_on_container_copy_construction.copy,scoped_allocator_adaptor<allocator<int>> a;return a.select_on_container_copy_construction()==a;)
+PROBE(memory_resource.default.get_default_resource.present,return pmr::get_default_resource()!=nullptr;)
+PROBE(memory_resource.default.set_default_resource.replace,auto r=pmr::null_memory_resource();auto p=pmr::set_default_resource(r);return pmr::set_default_resource(p)==r;)
+EXPECT(memory_resource.default.new_delete_resource.singleton,pmr::new_delete_resource()==pmr::new_delete_resource())
+EXPECT(memory_resource.default.null_memory_resource.singleton,pmr::null_memory_resource()==pmr::null_memory_resource())
+#ifdef IC_POINTER_SAFETY
+PROBE(memory.int.declare_reachable.roundtrip,auto p=make_unique<int>(5);declare_reachable(p.get());return undeclare_reachable(p.get())==p.get();)
+PROBE(memory.int.undeclare_reachable.null,return undeclare_reachable(static_cast<int*>(nullptr))==nullptr;)
+PROBE(memory.byte.declare_no_pointers.region,char b[16]{};declare_no_pointers(b,16);undeclare_no_pointers(b,16);return b[0]==0;)
+PROBE(memory.byte.undeclare_no_pointers.region,char b[16]{};declare_no_pointers(b,16);b[0]=5;undeclare_no_pointers(b,16);return b[0]==5;)
+PROBE(memory.pointer.get_pointer_safety.valid,auto x=get_pointer_safety();return x==pointer_safety::relaxed||x==pointer_safety::preferred||x==pointer_safety::strict;)
+#else
+UNSUPPORTED(memory.int.declare_reachable.roundtrip)
+UNSUPPORTED(memory.int.undeclare_reachable.null)
+UNSUPPORTED(memory.byte.declare_no_pointers.region)
+UNSUPPORTED(memory.byte.undeclare_no_pointers.region)
+UNSUPPORTED(memory.pointer.get_pointer_safety.valid)
+#endif
