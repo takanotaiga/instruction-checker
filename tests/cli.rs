@@ -102,3 +102,30 @@ fn operator_conditions_have_distinct_names() {
         }
     }
 }
+
+#[test]
+fn batches_preserve_per_condition_results() {
+    let results = |size: &str| {
+        let output = Command::new(IC)
+            .args([
+                "check",
+                "cpp",
+                "--filter",
+                "types.int64_t.add.",
+                "--batch-size",
+                size,
+            ])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .filter(|s| s.starts_with("types."))
+            .map(|s| s.split_whitespace().take(2).collect::<Vec<_>>().join(" "))
+            .collect::<Vec<_>>()
+    };
+    let single = results("1");
+    assert!(single.len() >= 4);
+    assert_eq!(single, results("64"));
+}

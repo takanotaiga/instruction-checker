@@ -90,7 +90,7 @@ PROBE(new.handler.set_get.roundtrip,auto h=get_new_handler();return set_new_hand
 PROBE(memory.int.destroy_at.destructor,struct X{int& n;~X(){++n;}};int n=0;alignas(X) unsigned char b[sizeof(X)];auto x=::new(b) X{n};destroy_at(x);return n==1;)
 PROBE(scoped_allocator.int.deallocate.single,scoped_allocator_adaptor<allocator<int>> a;auto p=a.allocate(1);a.construct(p,7);int v=*p;a.destroy(p);a.deallocate(p,1);return v==7;)
 PROBE(scoped_allocator.int.select_on_container_copy_construction.copy,scoped_allocator_adaptor<allocator<int>> a;return a.select_on_container_copy_construction()==a;)
-PROBE(memory_resource.default.get_default_resource.present,return pmr::get_default_resource()!=nullptr;)
+PROBE(memory_resource.default.get_default_resource.present,return pmr::get_default_resource()==pmr::new_delete_resource();)
 PROBE(memory_resource.default.set_default_resource.replace,auto r=pmr::null_memory_resource();auto p=pmr::set_default_resource(r);return pmr::set_default_resource(p)==r;)
 EXPECT(memory_resource.default.new_delete_resource.singleton,pmr::new_delete_resource()==pmr::new_delete_resource())
 EXPECT(memory_resource.default.null_memory_resource.singleton,pmr::null_memory_resource()==pmr::null_memory_resource())

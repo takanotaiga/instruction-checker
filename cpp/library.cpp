@@ -13,7 +13,7 @@ struct Test {
 // Each expression is evaluated by a worker. A missing API must never yield
 // PASS.
 #define PROBE(id, ...) {"std." #id, []() -> bool { __VA_ARGS__ }},
-#define EXPECT(id, ...) PROBE(id, return (__VA_ARGS__);)
+#define EXPECT(id, ...) {"std." #id, []() -> bool { return (__VA_ARGS__); }},
 #define UNSUPPORTED(id) {"std." #id, nullptr},
 #include "library/helpers.hpp"
 const Test cases[] = {

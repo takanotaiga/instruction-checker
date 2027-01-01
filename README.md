@@ -21,9 +21,9 @@ ic check cpp --csv --show
 | `ic check cpp --csv` | カレントディレクトリの ic-cpp.csv を上書きし、集計を表示 |
 | `ic check cpp --csv=guest.csv --show` | 保存先を指定して一覧も表示 |
 | `ic check cpp --filter simd.` | ケース名の部分一致で絞り込み |
-| `ic check cpp --timeout 30` | 1 件の制限を既定の 5 秒から 30 秒に変更 |
+| `ic check cpp --timeout 30` | ワーカーの制限を既定の 5 秒から 30 秒に変更 |
 
-各ケースは同じ実行ファイルの子プロセスで実行します。既定は直列で、`--jobs` で 1 ～ 64 の並列度を指定できます。CSV の elapsed_us はプロセス起動を含む経過時間です。命令単体の性能測定には使えません。
+各ケースは同じ実行ファイルの子プロセスで実行します。既定は直列で、`--jobs` で 1 ～ 64 の並列度を指定できます。既定では CSV の elapsed_us にプロセス起動時間を含みます。命令単体の性能測定には使えません。
 
 | 結果 | 意味 |
 | --- | --- |
@@ -65,7 +65,9 @@ ic check cpp --csv --jobs 4
 python3 scripts/report.py cases.txt ic-cpp.csv > report.md
 ```
 
-GitHub Actions は macOS arm64、Ubuntu arm64、Ubuntu x86_64 で実行します。登録名と CSV の行数、順序、一意性を確認し、ジョブのサマリーに分類別集計と gzip 圧縮した CSV を掲載します。Full CSV のコードブロックを `results.b64` に保存した場合は次の方法で展開できます。
+`--batch-size 64` を付けると、演算子、コンテナなどの連続した検査を最大 64 件ずつ同じ子プロセスで実行できます。複数件をまとめた場合の elapsed_us は各検査の実行時間のみで、短い検査では 0 になることがあります。タイムアウトはワーカー単位です。各結果を逐次パイプに書き出し、異常終了時は完了済みの結果を保持し、途切れた検査の次から新しいワーカーで再開します。標準ストリーム、終了処理、グローバル設定などに関わる検査は個別に実行します。
+
+GitHub Actions は `--jobs 4 --batch-size 64` を指定し、macOS arm64、Ubuntu arm64、Ubuntu x86_64 で実行します。登録名と CSV の行数、順序、一意性を確認し、ジョブのサマリーに分類別集計と gzip 圧縮した CSV を掲載します。Full CSV のコードブロックを `results.b64` に保存した場合は次の方法で展開できます。
 
 ```sh
 python3 -c 'import base64,gzip,pathlib; p=pathlib.Path; p("results.csv").write_bytes(gzip.decompress(base64.b64decode(p("results.b64").read_bytes())))'

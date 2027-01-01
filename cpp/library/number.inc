@@ -84,10 +84,12 @@ PROBE(random.seed_seq.param.roundtrip,seed_seq a{1,2};vector<unsigned> x;a.param
 EXPECT(random.seed_seq.size.empty,seed_seq{}.size()==0)
 PROBE(random.random_device.generate.range,random_device r;auto x=r();return x>=r.min()&&x<=r.max();)
 EXPECT(random.random_device.entropy.nonnegative,random_device{}.entropy()>=0)
+// Compare the same overload with identical seeds. The implicit and explicit
+// parameter overloads need not consume engine values in the same order.
 #define DIST(D,T) \
 PROBE(random.D.T.sample.range,mt19937 g(7);D<T> d;auto x=d(g);return x>=d.min()&&x<=d.max();) \
 PROBE(random.D.T.reset.repeat,mt19937 g(7);D<T> d;auto x=d(g);d.reset();g.seed(7);return d(g)==x;) \
-PROBE(random.D.T.sample.explicit_param,mt19937 g(7),h(7);D<T> d,e;return d(g,d.param())==e(h);) \
+PROBE(random.D.T.sample.explicit_param,mt19937 g(7),h(7);D<T> d,e;return d(g,d.param())==e(h,e.param());) \
 PROBE(random.D.T.param.construct,D<T> d,e(d.param());return d.param()==e.param();) \
 PROBE(random.D.T.stream.roundtrip,D<T> d,e;stringstream s;s<<d;s>>e;return !s.fail()&&d.param()==e.param();) \
 PROBE(random.D.T.param.roundtrip,D<T> d;auto p=d.param();d.param(p);return d.param()==p;)
