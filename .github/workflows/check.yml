@@ -39,7 +39,22 @@ jobs:
           rustc +stable -vV
       - name: Build release binary
         run: cargo +stable build --release --locked
+      - name: Run SIMD, floating-point and vector register probes
+        id: vector
+        run: |
+          failed=0
+          for suite in simd fp vreg; do
+            ./target/release/ic check "$suite" --csv --jobs 4 --batch-size 64 || failed=1
+            ./target/release/ic coverage "$suite" --from "ic-$suite.csv" | tee "$suite.txt" || failed=1
+            {
+              echo '~~~text'
+              cat "$suite.txt"
+              echo '~~~'
+            } >> "$GITHUB_STEP_SUMMARY"
+          done
+          test "$failed" = 0
       - name: Execute integer ISA and GPR cases
+        if: always() && steps.vector.outcome != 'skipped'
         id: native
         run: |
           for suite in isa reg; do

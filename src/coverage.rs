@@ -62,12 +62,52 @@ fn catalog(language: Language) -> Result<BTreeMap<String, Entry>> {
         );
     };
     match language {
-        Language::Cpp => return Err("use coverage isa or coverage reg".into()),
-        Language::Isa => {
-            let raw = if ARM {
-                include_str!("../catalogs/arm64.tsv")
+        Language::Cpp => return Err("choose isa, reg, simd, fp or vreg".into()),
+        Language::Vreg => {
+            let banks: &[(&str, usize, &str)] = if ARM {
+                &[
+                    ("v", 32, "base"),
+                    ("q", 32, "base"),
+                    ("d", 32, "base"),
+                    ("s", 32, "base"),
+                    ("h", 32, "base"),
+                    ("b", 32, "base"),
+                    ("z", 32, "sve"),
+                    ("p", 16, "sve"),
+                ]
             } else {
-                include_str!("../catalogs/x86_64.tsv")
+                &[
+                    ("xmm", 32, "base"),
+                    ("ymm", 32, "avx"),
+                    ("zmm", 32, "avx512f"),
+                    ("k", 8, "avx512f"),
+                    ("mm", 8, "base"),
+                    ("st", 8, "base"),
+                ]
+            };
+            for &(prefix, count, gate) in banks {
+                for i in 0..count {
+                    let feature = if matches!(prefix, "xmm" | "ymm") && i >= 16 {
+                        "avx512vl"
+                    } else {
+                        gate
+                    };
+                    add(&format!("{prefix}{i}"), prefix, feature, false);
+                }
+            }
+            if ARM {
+                add("ffr", "ffr", "sve", false);
+            }
+        }
+        Language::Isa | Language::Simd | Language::Fp => {
+            let raw = match (language, ARM) {
+                (Language::Isa, true) => include_str!("../catalogs/arm64.tsv"),
+                (Language::Isa, false) => include_str!("../catalogs/x86_64.tsv"),
+                (Language::Fp, true) => include_str!("../catalogs/fp_arm64.tsv"),
+                (Language::Fp, false) => include_str!("../catalogs/fp_x86_64.tsv"),
+                (Language::Simd, true) => include_str!("../catalogs/simd_arm64.tsv"),
+                (Language::Simd, false) => include_str!("../catalogs/simd_x86_64.tsv"),
+                _ => unreachable!(),
             };
             for line in raw.lines().skip(1) {
                 let f: Vec<_> = line.split('\t').collect();

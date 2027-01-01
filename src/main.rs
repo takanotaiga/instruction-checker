@@ -49,7 +49,7 @@ enum Action {
         /// Maximum number of simultaneous isolated workers
         #[arg(short, long, default_value_t=1, value_parser=clap::value_parser!(u16).range(1..=64))]
         jobs: u16,
-        /// Group up to 64 pure checks (default cpp 1, isa/reg 64)
+        /// Group up to 64 pure checks (default cpp 1, native 64)
         #[arg(long, value_parser=clap::value_parser!(u16).range(1..=64))]
         batch_size: Option<u16>,
         /// Per-worker deadline in seconds
@@ -71,8 +71,13 @@ enum Language {
     Cpp,
     Isa,
     Reg,
+    Simd,
+    Fp,
+    Vreg,
 }
 unsafe extern "C" {
+    fn vector_name(id: u32, i: usize) -> *const c_char;
+    fn vector_run(id: u32, i: usize) -> u8;
     fn native_name(reg: bool, i: usize) -> *const c_char;
     fn native_run(reg: bool, i: usize) -> u8;
     fn cpp_name(i: usize) -> *const c_char;
@@ -84,12 +89,24 @@ impl Language {
             Self::Cpp => "cpp",
             Self::Isa => "isa",
             Self::Reg => "reg",
+            Self::Simd => "simd",
+            Self::Fp => "fp",
+            Self::Vreg => "vreg",
+        }
+    }
+    fn vector_id(self) -> u32 {
+        match self {
+            Self::Simd => 0,
+            Self::Fp => 1,
+            Self::Vreg => 2,
+            _ => unreachable!(),
         }
     }
     fn name(self, i: usize) -> Option<&'static str> {
         // The registry returns static ASCII literals or null past the end.
         let ptr = match self {
             Self::Cpp => unsafe { cpp_name(i) },
+            Self::Simd | Self::Fp | Self::Vreg => unsafe { vector_name(self.vector_id(), i) },
             Self::Isa | Self::Reg => unsafe { native_name(self == Self::Reg, i) },
         };
         if ptr.is_null() {
@@ -101,6 +118,7 @@ impl Language {
     fn run(self, i: usize) -> u8 {
         match self {
             Self::Cpp => unsafe { cpp_run(i) },
+            Self::Simd | Self::Fp | Self::Vreg => unsafe { vector_run(self.vector_id(), i) },
             Self::Isa | Self::Reg => unsafe { native_run(self == Self::Reg, i) },
         }
     }

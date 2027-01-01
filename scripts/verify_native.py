@@ -12,7 +12,7 @@ arm = platform.machine() in {"arm64", "aarch64"}
 command = ["otool", "-tvV"] if darwin else ["objdump", "-d"]
 # Disassemble the generated object. Each target label immediately precedes
 # exactly one tested instruction, independently from the register save code.
-obj = max(Path("target/release/build").glob("ic*/**/*reg_probes.o"),
+obj = max(Path("target/release/build").glob("ic*/**/*-reg_probes.o"),
           key=lambda p: p.stat().st_mtime_ns)
 lines = subprocess.check_output(command + [str(obj)], text=True).splitlines()
 targets = {}

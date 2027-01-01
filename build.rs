@@ -1,5 +1,6 @@
 mod build_alg;
 mod build_reg;
+mod build_vector;
 use std::io::Write;
 use std::{env, fs, path::PathBuf, process::Command};
 
@@ -134,10 +135,18 @@ fn main() {
     }
     build_alg::configure(&mut build);
     println!("cargo:rerun-if-changed=build_reg.rs");
+    println!("cargo:rerun-if-changed=build_vector.rs");
     let assembly = build_reg::configure(&mut build);
+    let vectors = build_vector::generate();
     build
         .files([
             "cpp/platform.cpp",
+            "cpp/vector_registry.cpp",
+            "cpp/vector_arm.cpp",
+            "cpp/vector_x86.cpp",
+            "cpp/vector_extra.cpp",
+            "cpp/vector_legacy.cpp",
+            "cpp/vector_regs.cpp",
             "cpp/registers.cpp",
             "cpp/isa_arm.cpp",
             "cpp/isa_x86.cpp",
@@ -152,7 +161,10 @@ fn main() {
             "cpp/library.cpp",
         ])
         .compile("checks");
-    cc::Build::new().file(assembly).compile("reg_probes");
+    cc::Build::new()
+        .file(assembly)
+        .file(vectors)
+        .compile("reg_probes");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")
         && Command::new("pkg-config")
             .args(["--exists", "tbb"])

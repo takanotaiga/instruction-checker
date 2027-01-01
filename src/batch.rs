@@ -13,6 +13,11 @@ pub type Outcome = (&'static str, String, u128);
 pub fn eligible(name: &str) -> bool {
     // No process exits, changes to the global environment or standard streams.
     [
+        "simd.arm64.",
+        "simd.x86_64.",
+        "fp.arm64.",
+        "fp.x86_64.",
+        "vreg.",
         "isa.",
         "reg.",
         "types.",
