@@ -75,7 +75,7 @@
 #include <format>
 #endif
 #include "simd.hpp"
-#include "scalars.hpp"
+#include "registry.hpp"
 using namespace std;
 using namespace std::chrono;
 namespace {
@@ -108,7 +108,6 @@ struct Case {
 #define SKIP(name) {#name, []() -> unsigned char { return 12; }},
 const Case cases[] = {
 #include "simd.inc"
-#include "scalars.inc"
 #include "extra.inc"
     CHECK(language.concepts, []() -> bool { return twice(7) == 14; }),
     CHECK(language.consteval_constinit, []() -> bool { return initial == 9; }),
@@ -772,15 +771,9 @@ SKIP(thread.jthread)
           }),
 };
 } // namespace
-extern "C" const char *cpp_name(size_t i) noexcept {
-  return i < size(cases) ? cases[i].name : nullptr;
+namespace base {
+size_t count() { return size(cases); }
+const char *name(size_t i) { return cases[i].name; }
+unsigned char run(size_t i) { return cases[i].run(); }
 }
-extern "C" unsigned char cpp_run(size_t i) noexcept {
-  if (i >= size(cases))
-    return 2;
-  try {
-    return cases[i].run();
-  } catch (...) {
-    return 11;
-  }
-}
+EXPORT_SUITE(base);

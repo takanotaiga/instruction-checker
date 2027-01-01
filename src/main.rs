@@ -15,6 +15,8 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Action {
+    /// List registered cases without executing them
+    List { language: Language },
     Check {
         language: Language,
         /// Write ic-<language>.csv or specify --csv=PATH
@@ -78,6 +80,12 @@ fn outcome(status: Option<ExitStatus>) -> (&'static str, String) {
 }
 fn run() -> Result<u8, Box<dyn std::error::Error>> {
     let (language, csv, show, filter, timeout) = match Cli::parse().command {
+        Action::List { language } => {
+            for name in (0..).map_while(|i| language.name(i)) {
+                println!("{name}");
+            }
+            return Ok(0);
+        }
         Action::Worker { language, index } => return Ok(language.run(index)),
         Action::Check {
             language,
@@ -146,6 +154,9 @@ fn run() -> Result<u8, Box<dyn std::error::Error>> {
                 "{name:width$}  {label:7}  {:10.3}  {detail}",
                 elapsed as f64 / 1000.
             );
+        }
+        if !show && !matches!(label, "PASS" | "SKIP") {
+            eprintln!("{name}  {label}  {detail}");
         }
         if let Some(w) = &mut writer {
             w.write_record([id, name, label, &elapsed.to_string(), &detail, os, arch])?;

@@ -41,15 +41,11 @@ jobs:
         run: cargo +stable build --release --locked
       - name: Execute all checks
         id: suite
-        run: ./target/release/ic check cpp --csv --show
-      - name: Include CSV in job summary
-        if: always() && steps.suite.outcome != 'skipped'
         run: |
-          test -s ic-cpp.csv
-          {
-            echo '~~~csv'
-            cat ic-cpp.csv
-            echo '~~~'
-          } >> "$GITHUB_STEP_SUMMARY"
+          ./target/release/ic list cpp > cases.txt
+          ./target/release/ic check cpp --csv
+      - name: Verify every registered case and publish results
+        if: always() && steps.suite.outcome != 'skipped'
+        run: python3 scripts/report.py cases.txt ic-cpp.csv >> "$GITHUB_STEP_SUMMARY"
       - name: Test CLI
         run: cargo +stable test --release --locked
