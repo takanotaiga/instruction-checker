@@ -282,3 +282,57 @@ impl Audit {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn inventory_is_independent_and_complete() {
+        for lang in [Language::Isa, Language::Reg] {
+            let audit = Audit::new(lang).unwrap();
+            let denominator = match (lang, ARM) {
+                (Language::Isa, true) => 301,
+                (Language::Isa, false) => 180,
+                (Language::Reg, true) => 66,
+                (Language::Reg, false) => 68,
+                _ => unreachable!(),
+            };
+            assert_eq!(audit.entries.len(), denominator);
+            for (name, e) in audit.entries {
+                assert!(e.excluded || e.registered > 0, "missing {name}");
+                assert_eq!(
+                    e.status(),
+                    if e.excluded {
+                        "ABI_RESERVED"
+                    } else {
+                        "NOT_RUN"
+                    }
+                );
+            }
+        }
+    }
+    #[test]
+    fn partial_or_skipped_does_not_count_as_pass() {
+        let mut e = Entry::default();
+        assert_eq!(e.status(), "UNIMPLEMENTED");
+        e.registered = 2;
+        e.pass = 1;
+        assert_eq!(e.status(), "NOT_RUN");
+        e.skip = 1;
+        assert_eq!(e.status(), "PARTIAL");
+        e.pass = 0;
+        e.skip = 2;
+        assert_eq!(e.status(), "UNSUPPORTED");
+        e.skip = 1;
+        e.failures = 1;
+        assert_eq!(e.status(), "FAILED");
+    }
+    #[test]
+    fn rejects_unknown_and_duplicate_results() {
+        let mut audit = Audit::new(Language::Isa).unwrap();
+        let name = Language::Isa.name(0).unwrap();
+        audit.record(name, "PASS").unwrap();
+        assert!(audit.record(name, "PASS").is_err());
+        assert!(audit.record("unknown", "PASS").is_err());
+    }
+}

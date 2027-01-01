@@ -31,6 +31,7 @@ enum Action {
         #[arg(long)]
         detail: bool,
     },
+    /// Run isolated checks on the native CPU
     Check {
         language: Language,
         /// Write ic-<language>.csv or specify --csv=PATH
@@ -48,9 +49,9 @@ enum Action {
         /// Maximum number of simultaneous isolated workers
         #[arg(short, long, default_value_t=1, value_parser=clap::value_parser!(u16).range(1..=64))]
         jobs: u16,
-        /// Group up to 64 consecutive pure checks per worker (1 isolates every check)
-        #[arg(long, default_value_t=1,value_parser=clap::value_parser!(u16).range(1..=64))]
-        batch_size: u16,
+        /// Group up to 64 pure checks (default cpp 1, isa/reg 64)
+        #[arg(long, value_parser=clap::value_parser!(u16).range(1..=64))]
+        batch_size: Option<u16>,
         /// Per-worker deadline in seconds
         #[arg(long,default_value_t=5,value_parser=clap::value_parser!(u64).range(1..=86400))]
         timeout: u64,
@@ -178,7 +179,7 @@ fn run() -> Result<u8, Box<dyn std::error::Error>> {
             filter.unwrap_or_default(),
             timeout,
             jobs,
-            batch_size,
+            batch_size.unwrap_or(if language == Language::Cpp { 1 } else { 64 }),
             group,
         ),
     };

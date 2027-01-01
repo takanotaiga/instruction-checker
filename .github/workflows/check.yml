@@ -59,6 +59,11 @@ jobs:
           done
           python3 scripts/verify_native.py
           test "$failed" = 0
+      - name: Compare CMPXCHG flags to native CMP
+        if: matrix.arch == 'x86_64' && always() && steps.native.outcome == 'success'
+        run: |
+          c++ -std=c++20 -O0 scripts/cmpxchg_control.cpp -o "$RUNNER_TEMP/cmpxchg_control"
+          "$RUNNER_TEMP/cmpxchg_control"
       - name: Execute all checks
         if: always() && steps.native.outcome == 'success'
         id: suite

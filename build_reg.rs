@@ -31,8 +31,7 @@ impl Generator {
         &mut self,
         reg: &str,
         role: &str,
-        src: usize,
-        dst: usize,
+        (src, dst): (usize, usize),
         width: usize,
         op: &str,
         insn: &str,
@@ -60,7 +59,9 @@ impl Generator {
             for i in (0..31).filter(|&i| valid(i)) {
                 writeln!(a, "str x{i}, [sp, #{}]", 8 * i).unwrap();
             }
-            writeln!(a, "mov x1, sp\nstr x1, [x0, #248]").unwrap();
+            // Keep the output pointer above the highest temporary SP. A Linux
+            // signal frame below SP may overwrite the bottom two saved slots.
+            writeln!(a, "str x0,[sp,#536]\nmov x1, sp\nstr x1, [x0, #248]").unwrap();
             if self.apple {
                 writeln!(a,"add x1, sp, #544\nstp x29, x30, [x1]\nstp x29, x30, [x1,#16]\nmov x29,x1\nstr x29,[x0,#232]").unwrap();
             }
@@ -86,7 +87,7 @@ impl Generator {
             if adjust != 0 {
                 writeln!(a, "sub sp,sp,#16").unwrap();
             }
-            writeln!(a, "ldr x0,[sp]").unwrap();
+            writeln!(a, "ldr x0,[sp,#536]").unwrap();
             for i in (0..33).filter(|&i| valid(i)) {
                 writeln!(
                     a,
@@ -149,28 +150,26 @@ impl Generator {
                 self.emit(
                     &r,
                     "read",
-                    i,
-                    j,
+                    (i, j),
                     bits,
                     "Copy",
                     &format!("mov {prefix}{j},{r}"),
                 );
                 if self.apple && i == 29 {
                     if bits == 64 {
-                        self.emit(&r, "adjust", i, i, bits, "Adjust", "add x29,x29,#16");
+                        self.emit(&r, "adjust", (i, i), bits, "Adjust", "add x29,x29,#16");
                     }
                     continue;
                 }
                 self.emit(
                     &r,
                     "write",
-                    j,
-                    i,
+                    (j, i),
                     bits,
                     "Copy",
                     &format!("mov {r},{prefix}{j}"),
                 );
-                self.emit(&r, "alias", i, i, bits, "Invert", &format!("mvn {r},{r}"));
+                self.emit(&r, "alias", (i, i), bits, "Invert", &format!("mvn {r},{r}"));
             }
         }
         for (prefix, bits) in [("x", 64), ("w", 32)] {
@@ -178,8 +177,7 @@ impl Generator {
             self.emit(
                 &z,
                 "read",
-                32,
-                0,
+                (32, 0),
                 bits,
                 "Zero",
                 &format!("mov {prefix}0,{z}"),
@@ -187,16 +185,15 @@ impl Generator {
             self.emit(
                 &z,
                 "discard",
-                0,
-                32,
+                (0, 32),
                 bits,
                 "Discard",
                 &format!("mov {z},{prefix}0"),
             );
         }
-        self.emit("sp", "read", 31, 0, 64, "Copy", "mov x0,sp");
-        self.emit("wsp", "read", 31, 0, 32, "Copy", "mov w0,wsp");
-        self.emit("sp", "adjust", 31, 31, 64, "Adjust", "add sp,sp,#16");
+        self.emit("sp", "read", (31, 0), 64, "Copy", "mov x0,sp");
+        self.emit("wsp", "read", (31, 0), 32, "Copy", "mov w0,wsp");
+        self.emit("sp", "adjust", (31, 31), 64, "Adjust", "add sp,sp,#16");
     }
     fn x86_cases(&mut self) {
         for (i, names) in X86.iter().enumerate() {
@@ -210,22 +207,20 @@ impl Generator {
                 self.emit(
                     r,
                     "read",
-                    i,
-                    j,
+                    (i, j),
                     *bits,
                     "Copy",
                     &format!("mov{suffix} %{r},%{other}"),
                 );
                 if i == 4 {
                     if *bits == 64 {
-                        self.emit(r, "adjust", i, i, 64, "Adjust", "leaq 16(%rsp),%rsp");
+                        self.emit(r, "adjust", (i, i), 64, "Adjust", "leaq 16(%rsp),%rsp");
                     }
                     if *bits < 32 {
                         self.emit(
                             r,
                             "alias",
-                            i,
-                            i,
+                            (i, i),
                             *bits,
                             "Copy",
                             &format!("mov{suffix} %{r},%{r}"),
@@ -236,8 +231,7 @@ impl Generator {
                 self.emit(
                     r,
                     "write",
-                    j,
-                    i,
+                    (j, i),
                     *bits,
                     "Copy",
                     &format!("mov{suffix} %{other},%{r}"),
@@ -245,8 +239,7 @@ impl Generator {
                 self.emit(
                     r,
                     "alias",
-                    i,
-                    i,
+                    (i, i),
                     *bits,
                     "Invert",
                     &format!("not{suffix} %{r}"),
@@ -259,8 +252,7 @@ impl Generator {
             self.emit(
                 r,
                 "read",
-                i,
-                j,
+                (i, j),
                 8,
                 "ReadHigh",
                 &format!("movb %{r},%{other}"),
@@ -268,13 +260,12 @@ impl Generator {
             self.emit(
                 r,
                 "write",
-                j,
-                i,
+                (j, i),
                 8,
                 "WriteHigh",
                 &format!("movb %{other},%{r}"),
             );
-            self.emit(r, "alias", i, i, 8, "InvertHigh", &format!("notb %{r}"));
+            self.emit(r, "alias", (i, i), 8, "InvertHigh", &format!("notb %{r}"));
         }
     }
 }

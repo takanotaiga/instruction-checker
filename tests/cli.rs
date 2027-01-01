@@ -188,3 +188,60 @@ fn native_os_and_instruction_cases_are_registered() {
         }
     }
 }
+
+#[test]
+fn register_csv_is_audited_and_incomplete_results_are_rejected() {
+    let file = std::env::temp_dir().join(format!("ic-reg-{}.csv", std::process::id()));
+    let csv_arg = format!("--csv={}", file.display());
+    let run = Command::new(IC)
+        .args(["check", "reg", &csv_arg, "-j", "2", "--batch-size", "32"])
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{run:?}");
+    let audit = || {
+        Command::new(IC)
+            .args(["coverage", "reg", "--from"])
+            .arg(&file)
+            .output()
+            .unwrap()
+    };
+    let full = audit();
+    assert!(full.status.success(), "{full:?}");
+    assert!(String::from_utf8_lossy(&full.stdout).contains("100.00%"));
+    let mut content = fs::read_to_string(&file).unwrap();
+    let last = content.trim_end().rfind('\n').unwrap();
+    content.truncate(last + 1);
+    fs::write(&file, content).unwrap();
+    let partial = audit();
+    fs::remove_file(&file).unwrap();
+    assert_eq!(partial.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&partial.stdout).contains("NOT_RUN"));
+}
+#[test]
+fn isa_group_preserves_instruction_boundaries() {
+    let out = Command::new(IC)
+        .args([
+            "check",
+            "isa",
+            "--group",
+            "arithmetic",
+            "--filter",
+            ".add.",
+            "--batch-size",
+            "64",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let text = String::from_utf8(out.stdout).unwrap();
+    let cases: Vec<_> = text
+        .lines()
+        .filter(|line| line.starts_with("isa."))
+        .collect();
+    assert!(
+        !cases.is_empty()
+            && cases
+                .iter()
+                .all(|s| s.contains(".add.") && s.contains("PASS"))
+    );
+}

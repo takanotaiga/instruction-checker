@@ -2,7 +2,7 @@
 
 Hypervisor や JIT 上のユーザー空間で、C++20 のコードが期待値どおりに動くかを調べる Rust CLI です。同じバイナリをホストとゲストの両方で実行し、ケース名ごとに結果を比較できます。
 
-## 実行
+## インストールと実行
 
 Rust stable（Edition 2024 対応）、Cargo、C++20 対応のコンパイラと標準ライブラリを使用します。macOS は Xcode Command Line Tools、Ubuntu 24.04 は g++ を想定しています。
 
@@ -24,7 +24,7 @@ ic check cpp --csv --show --jobs 4 --batch-size 64
 | `ic check cpp --filter simd.` | ケース名の部分一致で絞り込み |
 | `ic check cpp --timeout 30` | ワーカーの制限を既定の 5 秒から 30 秒に変更 |
 
-各ケースは同じ実行ファイルの子プロセスで実行します。既定は直列で、`--jobs` で 1 ～ 64 の並列度を指定できます。既定では CSV の elapsed_us にプロセス起動時間を含みます。命令単体の性能測定には使えません。
+各ケースは同じ実行ファイルの子プロセスで実行します。check コマンドの既定は直列で、`--jobs` で 1 ～ 64 の並列度を指定できます。1件ずつ隔離した場合は CSV の elapsed_us にプロセス起動時間を含みます。命令単体の性能測定には使えません。
 
 | 結果 | 意味 |
 | --- | --- |
@@ -36,7 +36,58 @@ ic check cpp --csv --show --jobs 4 --batch-size 64
 
 終了コードは 0 が成功（SKIP 混在可）、1 が失敗あり、2 が引数・入出力エラー、対象なし、または全件 SKIP です。
 
-## 検査範囲
+## 整数 ISA と汎用レジスタ
+
+```sh
+ic coverage isa
+ic coverage reg --detail
+ic check isa --group arithmetic --csv --show
+ic check isa --filter .add. --batch-size 1 --show
+ic check reg --group gpr64 --show
+```
+
+`coverage` は引数なしで実行すると検査を新しく実行して集計します。既存の実行結果を確認する場合は、以下のように同じ OS・アーキテクチャで取得した CSV を指定します。既定では `isa` と `reg` は最大64件を1プロセスで実行します。1件ずつ隔離して調べる場合は `--batch-size 1` を指定してください。
+
+```sh
+ic check isa -j 4 --csv
+ic check reg -j 4 --csv
+ic coverage isa --from ic-isa.csv --detail
+ic coverage reg --from ic-reg.csv
+```
+
+[カタログ v1](docs/isa-catalog.md) は Arm64 の301命令名と x86_64 の180命令名を収録しています。整数演算、論理、シフト、ビット操作、分岐、メモリ、原子命令などが対象です。1行の検査ケースは `isa.arm64.add.x_reg.carry` のように命令、形式、入力条件を区別します。命令名単位の集計はすべてのエンコーディングや入力値の網羅を意味しません。
+
+| 列 | 集計単位は命令名またはレジスタ表記 |
+| --- | --- |
+| TOTAL | カタログの対象数。OS の ABI で予約されたレジスタは別記 |
+| IMPL | 検査を1件以上登録済み |
+| RAN | 成功または失敗を1件以上記録 |
+| PASS | 登録済みの全条件が成功 |
+| SKIP | 全条件が非対応 |
+| FAIL | 不一致、異常終了、タイムアウトが1件以上 |
+| PARTIAL | 成功と非対応が混在 |
+| PASS % | PASS ÷ TOTAL。公開されていない CPU 拡張も分母に残す |
+
+`UNIMPLEMENTED` は検査未登録、`NOT_RUN` は結果が欠けている項目です。重複、未知の検査名、異なる OS やアーキテクチャの CSV は拒否します。絞り込み結果だけでは網羅扱いになりません。CI では基本命令の SKIP、実行失敗、レジスタケースの欠落を許容しません。
+
+### レジスタ検査の仕組み
+
+[生成コード](build_reg.rs) がオペランドを固定したアセンブリを組み立て、[検査側](cpp/registers.cpp) が2種類の初期パターンで宛先、変更対象外の汎用レジスタ、条件フラグを照合します。CI は各対象ラベルの直後の命令とレジスタ名を逆アセンブルして確認します。
+
+- AArch64 は X0〜X30、W0〜W30、SP、WSP、XZR、WZR の66表記です。[Apple の ABI](https://developer.apple.com/documentation/xcode/writing-arm64-code-for-apple-platforms) に従い macOS では X18/W18 を `ABI_RESERVED` とし、X29 は有効なフレームを維持します。
+- x86_64 は16本の64・32・16・8ビット表記と AH、BH、CH、DH の計68表記です。32ビット書き込みの上位クリア、8・16ビット書き込みの他ビット保持を確認します。
+- 同じ物理レジスタの幅別表記を区別します。スタックポインタには任意の値を書き込まず、安全な範囲の位置調整または読み出しで検査します。各命令と全レジスタの直積を実行するものではありません。
+
+### x86_64 命令変換の比較
+
+`ic check isa --filter .cmpxchg. --batch-size 1 --show` で、比較不一致時の算術フラグとメモリ、アキュムレータを確認できます。[独立した確認プログラム](scripts/cmpxchg_control.cpp) は CMP の両方向と CMPXCHG、LOCK CMPXCHG のフラグを比較します。x86_64 向けにビルドしてください。macOS arm64 上で Rosetta と比較する場合はコンパイル時に `-arch x86_64` を指定します。
+
+```sh
+c++ -std=c++20 -O0 scripts/cmpxchg_control.cpp -o /tmp/ic-cmpxchg
+/tmp/ic-cmpxchg
+```
+
+## C++20 とプラットフォームの検査範囲
 
 - 固定幅整数（int8_t ～ uint64_t）、基本整数型、文字型、size_t、ptrdiff_t、intptr_t、uintptr_t、浮動小数点型、bool。型に応じて四則演算、剰余、比較、変換、ビット演算、シフト、上位ビットを使う演算、NaN・無限大・負のゼロ、論理演算を検査します。小さい整数型には C++ の整数昇格が適用されます。
 - `ic check cpp --filter types.int64_t.` で int64_t の演算だけを実行できます。

@@ -1,4 +1,4 @@
-"""Check each register test target in the linked executable, not its setup."""
+"""Check each register test target in the generated object, not its setup."""
 import csv
 import platform
 import re
@@ -9,7 +9,6 @@ from pathlib import Path
 
 darwin = platform.system() == "Darwin"
 arm = platform.machine() in {"arm64", "aarch64"}
-binary = Path("target/release/ic")
 command = ["otool", "-tvV"] if darwin else ["objdump", "-d"]
 # Disassemble the generated object. Each target label immediately precedes
 # exactly one tested instruction, independently from the register save code.
