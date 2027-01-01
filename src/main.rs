@@ -1,4 +1,5 @@
 mod batch;
+mod coverage;
 use clap::{Parser, Subcommand, ValueEnum};
 use std::{
     ffi::{CStr, c_char},
@@ -21,6 +22,15 @@ enum Action {
     Probes { language: Language },
     /// List registered cases without executing them
     List { language: Language },
+    /// Run the native inventory and report coverage, or audit a previous CSV
+    Coverage {
+        language: Language,
+        #[arg(long)]
+        from: Option<PathBuf>,
+        /// Show one line per mnemonic or register
+        #[arg(long)]
+        detail: bool,
+    },
     Check {
         language: Language,
         /// Write ic-<language>.csv or specify --csv=PATH
@@ -29,6 +39,9 @@ enum Action {
         /// Print the full table (default without --csv)
         #[arg(long)]
         show: bool,
+        /// Restrict an ISA or register run to a catalog group
+        #[arg(long)]
+        group: Option<String>,
         /// Match part of a case name
         #[arg(long)]
         filter: Option<String>,
@@ -52,11 +65,15 @@ enum Action {
         count: u16,
     },
 }
-#[derive(Clone, Copy, ValueEnum)]
+#[derive(Clone, Copy, ValueEnum, PartialEq, Eq)]
 enum Language {
     Cpp,
+    Isa,
+    Reg,
 }
 unsafe extern "C" {
+    fn native_name(reg: bool, i: usize) -> *const c_char;
+    fn native_run(reg: bool, i: usize) -> u8;
     fn cpp_name(i: usize) -> *const c_char;
     fn cpp_run(i: usize) -> u8;
 }
@@ -64,12 +81,15 @@ impl Language {
     fn id(self) -> &'static str {
         match self {
             Self::Cpp => "cpp",
+            Self::Isa => "isa",
+            Self::Reg => "reg",
         }
     }
     fn name(self, i: usize) -> Option<&'static str> {
         // The registry returns static ASCII literals or null past the end.
         let ptr = match self {
             Self::Cpp => unsafe { cpp_name(i) },
+            Self::Isa | Self::Reg => unsafe { native_name(self == Self::Reg, i) },
         };
         if ptr.is_null() {
             None
@@ -80,6 +100,7 @@ impl Language {
     fn run(self, i: usize) -> u8 {
         match self {
             Self::Cpp => unsafe { cpp_run(i) },
+            Self::Isa | Self::Reg => unsafe { native_run(self == Self::Reg, i) },
         }
     }
 }
@@ -106,10 +127,23 @@ fn code_outcome(code: i32) -> (&'static str, String) {
     }
 }
 fn run() -> Result<u8, Box<dyn std::error::Error>> {
-    let (language, csv, show, filter, timeout, jobs, batch_size) = match Cli::parse().command {
-        Action::Probes {
-            language: Language::Cpp,
+    let mut coverage_request = None;
+    let (language, csv, show, filter, timeout, jobs, batch_size, group) = match Cli::parse().command
+    {
+        Action::Coverage {
+            language,
+            from,
+            detail,
         } => {
+            let mut audit = coverage::Audit::new(language)?;
+            if let Some(path) = from {
+                audit.load(&path)?;
+                return Ok(audit.report(detail));
+            }
+            coverage_request = Some((audit, detail));
+            (language, None, false, String::new(), 5, 4, 64, None)
+        }
+        Action::Probes { .. } => {
             print!("{}", include_str!(concat!(env!("OUT_DIR"), "/probes.txt")));
             return Ok(0);
         }
@@ -136,6 +170,7 @@ fn run() -> Result<u8, Box<dyn std::error::Error>> {
             timeout,
             jobs,
             batch_size,
+            group,
         } => (
             language,
             csv,
@@ -144,12 +179,23 @@ fn run() -> Result<u8, Box<dyn std::error::Error>> {
             timeout,
             jobs,
             batch_size,
+            group,
         ),
     };
     let id = language.id();
+    let selected = if let Some(group) = group {
+        Some((coverage::Audit::new(language)?, group))
+    } else {
+        None
+    };
     let cases: Vec<_> = (0..)
         .map_while(|i| language.name(i).map(|n| (i, n)))
-        .filter(|(_, n)| n.contains(&filter))
+        .filter(|(_, n)| {
+            n.contains(&filter)
+                && selected
+                    .as_ref()
+                    .is_none_or(|(a, g)| a.group(n) == Some(g.as_str()))
+        })
         .collect();
     let width = cases
         .iter()
@@ -157,7 +203,7 @@ fn run() -> Result<u8, Box<dyn std::error::Error>> {
         .max()
         .ok_or("no matching cases")?
         .max(4);
-    let show = show || csv.is_none();
+    let show = coverage_request.is_none() && (show || csv.is_none());
     let path = csv.map(|p| p.unwrap_or_else(|| format!("ic-{id}.csv").into()));
     let os = std::env::consts::OS;
     let arch = std::env::consts::ARCH;
@@ -189,7 +235,7 @@ fn run() -> Result<u8, Box<dyn std::error::Error>> {
         cmd.args(["worker", id, &i.to_string()])
             .stdin(std::process::Stdio::null());
         // Native instruction probes emit at most one short diagnostic record.
-        if name.starts_with("cpu.") || name.starts_with("simd.") {
+        if language != Language::Cpp || name.starts_with("cpu.") || name.starts_with("simd.") {
             cmd.stderr(std::process::Stdio::piped());
         }
         let mut child = cmd.spawn()?;
@@ -259,6 +305,9 @@ fn run() -> Result<u8, Box<dyn std::error::Error>> {
         };
         for (group, result) in chunk.iter().zip(output) {
             for (&(_, name), (label, detail, elapsed)) in group.iter().zip(result?) {
+                if let Some((audit, _)) = &mut coverage_request {
+                    audit.record(name, label)?;
+                }
                 match label {
                     "PASS" => passed += 1,
                     "SKIP" => skipped += 1,
@@ -283,6 +332,9 @@ fn run() -> Result<u8, Box<dyn std::error::Error>> {
     println!("{id} | {passed} passed | {failed} failed | {skipped} skipped");
     if let Some(p) = path {
         println!("CSV  {}", p.display());
+    }
+    if let Some((audit, detail)) = coverage_request {
+        return Ok(audit.report(detail));
     }
     Ok(if failed > 0 {
         1

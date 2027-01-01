@@ -13,6 +13,8 @@ pub type Outcome = (&'static str, String, u128);
 pub fn eligible(name: &str) -> bool {
     // No process exits, changes to the global environment or standard streams.
     [
+        "isa.",
+        "reg.",
         "types.",
         "std.container.",
         "std.algorithm.",

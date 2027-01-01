@@ -39,7 +39,28 @@ jobs:
           rustc +stable -vV
       - name: Build release binary
         run: cargo +stable build --release --locked
+      - name: Execute integer ISA and GPR cases
+        id: native
+        run: |
+          for suite in isa reg; do
+            ./target/release/ic check "$suite" --csv --jobs 4 --batch-size 64 || test "$?" = 1
+          done
+      - name: Verify catalog coverage and GPR operands
+        if: always() && steps.native.outcome == 'success'
+        run: |
+          failed=0
+          for suite in isa reg; do
+            ./target/release/ic coverage "$suite" --from "ic-$suite.csv" | tee "$suite.txt" || failed=1
+            {
+              echo '~~~text'
+              cat "$suite.txt"
+              echo '~~~'
+            } >> "$GITHUB_STEP_SUMMARY"
+          done
+          python3 scripts/verify_native.py
+          test "$failed" = 0
       - name: Execute all checks
+        if: always() && steps.native.outcome == 'success'
         id: suite
         run: |
           ./target/release/ic probes cpp

@@ -1,4 +1,5 @@
 mod build_alg;
+mod build_reg;
 use std::io::Write;
 use std::{env, fs, path::PathBuf, process::Command};
 
@@ -132,9 +133,17 @@ fn main() {
         );
     }
     build_alg::configure(&mut build);
+    println!("cargo:rerun-if-changed=build_reg.rs");
+    let assembly = build_reg::configure(&mut build);
     build
         .files([
             "cpp/platform.cpp",
+            "cpp/registers.cpp",
+            "cpp/isa_arm.cpp",
+            "cpp/isa_x86.cpp",
+            "cpp/isa_system.cpp",
+            "cpp/isa_control.cpp",
+            "cpp/isa_rare.cpp",
             "cpp/registry.cpp",
             "cpp/suite.cpp",
             "cpp/scalars.cpp",
@@ -143,6 +152,7 @@ fn main() {
             "cpp/library.cpp",
         ])
         .compile("checks");
+    cc::Build::new().file(assembly).compile("reg_probes");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")
         && Command::new("pkg-config")
             .args(["--exists", "tbb"])
