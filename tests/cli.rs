@@ -56,3 +56,27 @@ fn native_simd() {
             .any(|s| s.starts_with(baseline) && s.contains("PASS"))
     );
 }
+
+#[test]
+fn parallel_cases_match_registry_in_order() {
+    let list = Command::new(IC).args(["list", "cpp"]).output().unwrap();
+    assert!(list.status.success());
+    let manifest = String::from_utf8(list.stdout).unwrap();
+    let names: Vec<_> = manifest
+        .lines()
+        .filter(|n| n.starts_with("std.process."))
+        .collect();
+    assert!(names.len() >= 5);
+    let output = Command::new(IC)
+        .args(["check", "cpp", "--filter", "std.process.", "-j", "3"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let table = String::from_utf8(output.stdout).unwrap();
+    let actual: Vec<_> = table
+        .lines()
+        .filter(|l| l.starts_with("std.process."))
+        .map(|l| l.split_whitespace().next().unwrap())
+        .collect();
+    assert_eq!(actual, names);
+}

@@ -70,7 +70,7 @@ DATE_EXPECT(literals.year,2024y==year{2024})
 
 #define TIME_CASE(clocktype,op,...) DATE_CHECK(time_point.clocktype.op,using TP=time_point<clocktype,seconds>;TP t{7s}; __VA_ARGS__)
 // Older Apple libc++ has calendar support but no is_clock trait.
-#if !defined(_LIBCPP_VERSION) || __has_include(<__chrono/is_clock.h>)
+#ifdef IC_IS_CLOCK
 #define CLOCK_TRAIT(clocktype) DATE_EXPECT(clocktype.trait,is_clock_v<clocktype>)
 #else
 #define CLOCK_TRAIT(clocktype) UNSUPPORTED(chrono.clocktype.trait)

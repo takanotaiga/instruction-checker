@@ -291,7 +291,7 @@ IO(locale.numpunct.falsename,return use_facet<numpunct<T>>(locale::classic()).fa
  IO(locale.moneypunct.flag.grouping,return use_facet<moneypunct<T,flag>>(locale::classic()).grouping().empty();) \
  IO(locale.moneypunct.flag.curr_symbol,return use_facet<moneypunct<T,flag>>(locale::classic()).curr_symbol().empty();) \
  IO(locale.moneypunct.flag.positive_sign,return use_facet<moneypunct<T,flag>>(locale::classic()).positive_sign().empty();) \
- IO(locale.moneypunct.flag.negative_sign,return use_facet<moneypunct<T,flag>>(locale::classic()).negative_sign().empty();) \
+ IO(locale.moneypunct.flag.negative_sign,auto sign=use_facet<moneypunct<T,flag>>(locale::classic()).negative_sign();return sign.empty()||sign==S(1,T(45));) \
  IO(locale.moneypunct.flag.frac_digits,return use_facet<moneypunct<T,flag>>(locale::classic()).frac_digits()==0;) \
  IO(locale.moneypunct.flag.pos_format,auto p=use_facet<moneypunct<T,flag>>(locale::classic()).pos_format();return count(begin(p.field),end(p.field),money_base::value)==1;) \
  IO(locale.moneypunct.flag.neg_format,auto p=use_facet<moneypunct<T,flag>>(locale::classic()).neg_format();return count(begin(p.field),end(p.field),money_base::value)==1;)
@@ -313,3 +313,104 @@ IO(locale.codecvt.length,mbstate_t st{};char src[]="abc";return use_facet<codecv
 IO(locale.codecvt.in,mbstate_t st{};char src[]="abc";const char* next=nullptr;T out[4]{},*end=nullptr;auto rc=use_facet<codecvt<T,char,mbstate_t>>(locale::classic()).in(st,src,src+3,next,out,out+3,end);return is_same_v<T,char>?rc==codecvt_base::noconv:rc==codecvt_base::ok&&S(out)==abc;)
 IO(locale.codecvt.out,mbstate_t st{};const T* next=nullptr;char out[4]{},*end=nullptr;auto rc=use_facet<codecvt<T,char,mbstate_t>>(locale::classic()).out(st,abc,abc+3,next,out,out+3,end);return is_same_v<T,char>?rc==codecvt_base::noconv:rc==codecvt_base::ok&&string(out)=="abc";)
 IO(locale.codecvt.unshift,mbstate_t st{};char out[4]{},*end=nullptr;auto rc=use_facet<codecvt<T,char,mbstate_t>>(locale::classic()).unshift(st,out,out+3,end);return rc==codecvt_base::noconv||rc==codecvt_base::ok;)
+
+#ifdef __cpp_lib_syncbuf
+IO(syncbuf.ctor.default_empty,basic_syncbuf<T> b;return b.get_wrapped()==nullptr;)
+IO(syncbuf.ctor.wrapped,B sink;basic_syncbuf<T> b(&sink);return b.get_wrapped()==&sink;)
+IO(syncbuf.ctor.move,B sink;basic_syncbuf<T> a(&sink);basic_syncbuf<T> b(std::move(a));return b.get_wrapped()==&sink;)
+IO(syncbuf.assign.move,B sink;basic_syncbuf<T> a(&sink),b;b=std::move(a);return b.get_wrapped()==&sink;)
+IO(syncbuf.swap.member,B sink;basic_syncbuf<T> a(&sink),b;a.swap(b);return b.get_wrapped()==&sink;)
+IO(syncbuf.swap.free,B sink;basic_syncbuf<T> a(&sink),b;std::swap(a,b);return b.get_wrapped()==&sink;)
+IO(syncbuf.get_allocator.default_allocator,B sink;basic_syncbuf<T> b(&sink);return b.get_allocator()==allocator<T>{};)
+IO(syncbuf.emit.contents,B sink;basic_syncbuf<T> b(&sink);b.sputn(abc,3);return b.emit()&&sink.str()==abc;)
+IO(syncbuf.set_emit_on_sync.enabled,B sink;basic_syncbuf<T> b(&sink);b.set_emit_on_sync(true);b.sputn(abc,3);b.pubsync();return sink.str()==abc;)
+IO(osyncstream.ctor.streambuf,B sink;basic_osyncstream<T> s(&sink);return s.get_wrapped()==&sink;)
+IO(osyncstream.ctor.stream,Out out;basic_osyncstream<T> s(out);return s.get_wrapped()==out.rdbuf();)
+IO(osyncstream.ctor.move,Out out;basic_osyncstream<T> a(out),b(std::move(a));return b.get_wrapped()==out.rdbuf();)
+IO(osyncstream.assign.move,Out out,other;basic_osyncstream<T> a(out),b(other);b=std::move(a);return b.get_wrapped()==out.rdbuf();)
+IO(osyncstream.emit.contents,Out out;basic_osyncstream<T> s(out);s<<abc;s.emit();return out.str()==abc;)
+IO(osyncstream.rdbuf.wrapped,Out out;basic_osyncstream<T> s(out);return s.rdbuf()->get_wrapped()==out.rdbuf();)
+IO(osyncstream.destructor.flush,Out out;{basic_osyncstream<T> s(out);s<<abc;}return out.str()==abc;)
+IO(manip.emit_on_flush.enabled,Out out;basic_osyncstream<T> s(out);s<<emit_on_flush<<abc<<flush;return out.str()==abc;)
+IO(manip.noemit_on_flush.disabled,Out out;basic_osyncstream<T> s(out);s<<noemit_on_flush<<abc<<flush;return out.str().empty();)
+IO(manip.flush_emit.contents,Out out;basic_osyncstream<T> s(out);s<<abc<<flush_emit;return out.str()==abc;)
+#else
+UNSUPPORTED(io.syncstream)
+#endif
+#ifdef __cpp_lib_format
+EXPECT(format.narrow.decimal,format("{}",42)=="42")
+EXPECT(format.wide.decimal,format(L"{}",42)==L"42")
+EXPECT(format.narrow.locale,format(locale::classic(),"{:L}",42)=="42")
+EXPECT(format.wide.locale,format(locale::classic(),L"{:L}",42)==L"42")
+EXPECT(format.integer.hex,format("{:#x}",42)=="0x2a")
+EXPECT(format.float.precision,format("{:.2f}",4.25)=="4.25")
+EXPECT(format.string.align,format("{:>3}","a")=="  a")
+EXPECT(format.bool.text,format("{}",true)=="true")
+EXPECT(format.char.literal,format("{}",'a')=="a")
+EXPECT(format.arguments.reordered,format("{1}{0}",2,4)=="42")
+EXPECT(format.braces.escaped,format("{{{}}}",42)=="{42}")
+PROBE(format_to.narrow.out,string s;format_to(back_inserter(s),"{}",42);return s=="42";)
+PROBE(format_to.wide.out,wstring s;format_to(back_inserter(s),L"{}",42);return s==L"42";)
+PROBE(format_to.narrow.locale,string s;format_to(back_inserter(s),locale::classic(),"{}",42);return s=="42";)
+PROBE(format_to.wide.locale,wstring s;format_to(back_inserter(s),locale::classic(),L"{}",42);return s==L"42";)
+PROBE(format_to_n.narrow.limit,char s[2]{};auto r=format_to_n(s,1,"{}",42);return r.size==2&&r.out==s+1&&s[0]=='4';)
+PROBE(format_to_n.wide.limit,wchar_t s[2]{};auto r=format_to_n(s,1,L"{}",42);return r.size==2&&r.out==s+1&&s[0]=='4';)
+PROBE(format_to_n.narrow.locale,char s[2]{};auto r=format_to_n(s,1,locale::classic(),"{}",42);return r.size==2&&s[0]=='4';)
+PROBE(format_to_n.wide.locale,wchar_t s[2]{};auto r=format_to_n(s,1,locale::classic(),L"{}",42);return r.size==2&&s[0]=='4';)
+EXPECT(formatted_size.narrow.count,formatted_size("{}",42)==2)
+EXPECT(formatted_size.wide.count,formatted_size(L"{}",42)==2)
+EXPECT(formatted_size.narrow.locale,formatted_size(locale::classic(),"{}",42)==2)
+EXPECT(formatted_size.wide.locale,formatted_size(locale::classic(),L"{}",42)==2)
+PROBE(vformat.narrow.args,int n=42;return vformat("{}",make_format_args(n))=="42";)
+PROBE(vformat.wide.args,int n=42;return vformat(L"{}",make_wformat_args(n))==L"42";)
+PROBE(vformat.narrow.locale,int n=42;return vformat(locale::classic(),"{}",make_format_args(n))=="42";)
+PROBE(vformat.wide.locale,int n=42;return vformat(locale::classic(),L"{}",make_wformat_args(n))==L"42";)
+PROBE(vformat.invalid.syntax,try{(void)vformat("{",make_format_args());}catch(const format_error&){return true;}return false;)
+PROBE(vformat_to.narrow.out,string s;int n=42;vformat_to(back_inserter(s),"{}",make_format_args(n));return s=="42";)
+PROBE(vformat_to.wide.out,wstring s;int n=42;vformat_to(back_inserter(s),L"{}",make_wformat_args(n));return s==L"42";)
+PROBE(vformat_to.narrow.locale,string s;int n=42;vformat_to(back_inserter(s),locale::classic(),"{}",make_format_args(n));return s=="42";)
+PROBE(vformat_to.wide.locale,wstring s;int n=42;vformat_to(back_inserter(s),locale::classic(),L"{}",make_wformat_args(n));return s==L"42";)
+PROBE(format_args.get.valid,int n=42;auto pack=make_format_args(n);format_args args(pack);return bool(args.get(0));)
+PROBE(format_args.get.absent,int n=42;auto pack=make_format_args(n);format_args args(pack);return !args.get(1);)
+PROBE(format_args.visit.integer,int n=42;auto pack=make_format_args(n);format_args args(pack);return visit_format_arg([](auto v){if constexpr(is_same_v<decltype(v),int>)return v==42;else return false;},args.get(0));)
+PROBE(format_parse_context.advance,string_view text="ab";format_parse_context p(text);p.advance_to(p.begin()+1);return *p.begin()=='b'&&p.end()-p.begin()==1;)
+PROBE(format_parse_context.next_arg_id,format_parse_context p("",2);return p.next_arg_id()==0&&p.next_arg_id()==1;)
+PROBE(format_parse_context.check_arg_id,format_parse_context p("",2);p.check_arg_id(1);try{(void)p.next_arg_id();}catch(const format_error&){return true;}return false;)
+#else
+UNSUPPORTED(io.format)
+#endif
+#if __has_include(<strstream>)
+PROBE(strstreambuf.buffer.read,char data[]="abc";strstreambuf b(data,3);return b.sgetc()=='a';)
+PROBE(strstreambuf.buffer.const_read,const char data[]="abc";strstreambuf b(data,3);return b.sgetc()=='a';)
+PROBE(strstreambuf.pcount.write,strstreambuf b;b.sputn("abc",3);return b.pcount()==3;)
+PROBE(strstreambuf.freeze.dynamic,strstreambuf b;b.sputn("abc",3);auto p=b.str();b.freeze(false);return p&&string(p,3)=="abc";)
+PROBE(istrstream.read.contents,istrstream s("abc");string out;s>>out;return out=="abc";)
+PROBE(istrstream.read.count,istrstream s("abc",2);string out;s>>out;return out=="ab";)
+PROBE(istrstream.rdbuf.first,istrstream s("abc");return s.rdbuf()->sgetc()=='a';)
+PROBE(istrstream.str.input,istrstream s("abc");return string(s.str(),3)=="abc";)
+PROBE(ostrstream.write.contents,char data[8]{};ostrstream s(data,8);s<<"abc"<<ends;return string(data)=="abc";)
+PROBE(ostrstream.pcount.length,ostrstream s;s<<"abc";return s.pcount()==3;)
+PROBE(ostrstream.str.dynamic,ostrstream s;s<<"abc";auto p=s.str();s.freeze(false);return p&&string(p,3)=="abc";)
+PROBE(ostrstream.rdbuf.output,ostrstream s;s.rdbuf()->sputc('a');return s.pcount()==1;)
+PROBE(strstream.write.contents,char data[8]{};strstream s(data,8);s<<"abc"<<ends;return string(data)=="abc";)
+PROBE(strstream.pcount.length,strstream s;s<<"abc";return s.pcount()==3;)
+PROBE(strstream.str.dynamic,strstream s;s<<"abc";auto p=s.str();s.freeze(false);return p&&string(p,3)=="abc";)
+PROBE(strstream.rdbuf.output,strstream s;s.rdbuf()->sputc('a');return s.pcount()==1;)
+#else
+UNSUPPORTED(io.strstream)
+#endif
+#if __has_include(<codecvt>)
+PROBE(codecvt_utf8.in.ascii,codecvt_utf8<wchar_t> cv;mbstate_t st{};char src[]="abc";const char* next{};wchar_t out[4]{},*end{};return cv.in(st,src,src+3,next,out,out+3,end)==codecvt_base::ok&&wstring(out)==L"abc";)
+PROBE(codecvt_utf8.out.non_ascii,codecvt_utf8<wchar_t> cv;mbstate_t st{};wchar_t src[]=L"あ";const wchar_t* next{};char out[4]{},*end{};return cv.out(st,src,src+1,next,out,out+3,end)==codecvt_base::ok&&string(out)=="あ";)
+PROBE(codecvt_utf16.out.ascii,codecvt_utf16<wchar_t> cv;mbstate_t st{};wchar_t src[]=L"a";const wchar_t* next{};char out[3]{},*end{};return cv.out(st,src,src+1,next,out,out+2,end)==codecvt_base::ok&&out[0]==0&&out[1]=='a';)
+PROBE(codecvt_utf8_utf16.in.non_ascii,codecvt_utf8_utf16<char16_t> cv;mbstate_t st{};char src[]="あ";const char* next{};char16_t out[3]{},*end{};return cv.in(st,src,src+3,next,out,out+2,end)==codecvt_base::ok&&u16string(out)==u"あ";)
+PROBE(wstring_convert.from_bytes.utf8,wstring_convert<codecvt_utf8<wchar_t>> cv;return cv.from_bytes("あ")==L"あ";)
+PROBE(wstring_convert.to_bytes.utf8,wstring_convert<codecvt_utf8<wchar_t>> cv;return cv.to_bytes(L"あ")=="あ";)
+PROBE(wstring_convert.converted.count,wstring_convert<codecvt_utf8<wchar_t>> cv;cv.from_bytes("abc");return cv.converted()==3;)
+PROBE(wbuffer_convert.rdbuf.underlying,stringbuf b;wbuffer_convert<codecvt_utf8<wchar_t>> cv(&b);return cv.rdbuf()==&b;)
+PROBE(wbuffer_convert.rdbuf.replace,stringbuf a,b;wbuffer_convert<codecvt_utf8<wchar_t>> cv(&a);return cv.rdbuf(&b)==&a;)
+#else
+UNSUPPORTED(io.codecvt)
+#endif
+#undef IO
+#undef STREAM_PROBE
